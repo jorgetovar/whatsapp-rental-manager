@@ -22,6 +22,12 @@ def _landlord_id() -> str:
     return CURRENT_CONTEXT.get("landlordId", "")
 
 
+def _require_landlord() -> str | None:
+    if CURRENT_CONTEXT.get("role") != "landlord":
+        return "Esta función solo está disponible para arrendadores."
+    return None
+
+
 def _fmt_amount(amount: int) -> str:
     return f"${amount:,}".replace(",", ".")
 
@@ -80,6 +86,9 @@ def log_payment(
     paid_date: str = "",
 ) -> str:
     """Registra un pago recibido de un inquilino. Ej: tenant_name_or_phone='Juan', amount=800000. period en YYYY-MM (vacío = mes actual). method: nequi/daviplata/transfer/cash/other."""
+    err = _require_landlord()
+    if err:
+        return err
     landlord_id = _landlord_id()
     period = period or _current_period()
     paid_date = paid_date or datetime.now(timezone.utc).strftime("%Y-%m-%d")
@@ -127,6 +136,9 @@ def log_payment(
 @tool
 def who_owes(period: str = "") -> str:
     """Muestra quién debe el arriendo del período. period en YYYY-MM (vacío = mes actual)."""
+    err = _require_landlord()
+    if err:
+        return err
     landlord_id = _landlord_id()
     period = period or _current_period()
     leases = _get_active_leases(landlord_id)
@@ -153,6 +165,9 @@ def who_owes(period: str = "") -> str:
 @tool
 def monthly_summary(period: str = "") -> str:
     """Resumen del mes: total recaudado, total pendiente, número de inmuebles activos."""
+    err = _require_landlord()
+    if err:
+        return err
     landlord_id = _landlord_id()
     period = period or _current_period()
     leases = _get_active_leases(landlord_id)
@@ -180,6 +195,9 @@ def monthly_summary(period: str = "") -> str:
 @tool
 def list_properties() -> str:
     """Lista todos los inmuebles con su estado, canon y nombre del inquilino si está ocupado."""
+    err = _require_landlord()
+    if err:
+        return err
     landlord_id = _landlord_id()
     resp = get_table("properties").query(
         IndexName="landlordId-index",
@@ -214,6 +232,9 @@ def log_expense(
     deductible: bool = True,
 ) -> str:
     """Registra un gasto de un inmueble. expense_type: repair/tax/admin/other. amount en pesos COP."""
+    err = _require_landlord()
+    if err:
+        return err
     landlord_id = _landlord_id()
 
     # Find property by alias
@@ -249,4 +270,129 @@ def log_expense(
         f"Inmueble: {prop['alias']} — Tipo: {expense_type}\n"
         f"Monto: {_fmt_amount(amount)} ({deductible_label})\n"
         f"Descripción: {description or '—'}"
+    )
+
+
+@tool
+def update_tenant(tenant_name: str, new_phone: str = "", new_name: str = "") -> str:
+    """Actualiza los datos de un inquilino: su número de celular o su nombre. tenant_name es el nombre actual para identificarlo. new_phone y/o new_name son los nuevos valores."""
+    from agent.tools.onboarding import parse_phone as _parse_phone
+    err = _require_landlord()
+    if err:
+        return err
+    landlord_id = _landlord_id()
+
+    # Find the active lease for this tenant by name
+    leases = _get_active_leases(landlord_id)
+    match = None
+    for lease in leases:
+        name = _get_tenant_name(landlord_id, lease.get("tenantPhone", ""))
+        if tenant_name.lower() in name.lower():
+            match = lease
+            break
+
+    if not match:
+        return f"No encontré un inquilino con el nombre '{tenant_name}'."
+
+    old_phone = match.get("tenantPhone", "")
+    alias = _get_property_alias(match["propertyId"])
+    changes = []
+
+    if new_phone.strip():
+        new_phone_e164 = _parse_phone(new_phone)
+
+        # Update the tenant record (old key → new key)
+        if old_phone:
+            get_table("tenants").delete_item(
+                Key={"landlordId": landlord_id, "tenantPhone": old_phone}
+            )
+        tenant_name_stored = new_name.strip() or _get_tenant_name(landlord_id, old_phone)
+        get_table("tenants").put_item(Item={
+            "landlordId": landlord_id,
+            "tenantPhone": new_phone_e164,
+            "name": tenant_name_stored,
+        })
+
+        # Update the lease
+        get_table("leases").update_item(
+            Key={"leaseId": match["leaseId"]},
+            UpdateExpression="SET tenantPhone = :p",
+            ExpressionAttributeValues={":p": new_phone_e164},
+        )
+        changes.append(f"Teléfono: {new_phone_e164}")
+
+    if new_name.strip() and not new_phone.strip():
+        # Update name only — tenant record key is the phone
+        current_phone = match.get("tenantPhone", "")
+        if current_phone:
+            get_table("tenants").update_item(
+                Key={"landlordId": landlord_id, "tenantPhone": current_phone},
+                UpdateExpression="SET #n = :n",
+                ExpressionAttributeNames={"#n": "name"},
+                ExpressionAttributeValues={":n": new_name.strip()},
+            )
+        changes.append(f"Nombre: {new_name.strip()}")
+
+    if not changes:
+        return "No proporcionaste datos nuevos para actualizar."
+
+    return f"✅ Inquilino de *{alias}* actualizado:\n" + "\n".join(f"• {c}" for c in changes)
+
+
+@tool
+def remove_tenant(tenant_name: str, confirm: bool = False) -> str:
+    """Elimina un inquilino y su contrato activo. confirm debe ser True para ejecutar el borrado. Úsalo cuando hay un error de registro o el contrato terminó."""
+    err = _require_landlord()
+    if err:
+        return err
+    landlord_id = _landlord_id()
+
+    leases = _get_active_leases(landlord_id)
+    match = None
+    for lease in leases:
+        name = _get_tenant_name(landlord_id, lease.get("tenantPhone", ""))
+        if tenant_name.lower() in name.lower():
+            match = lease
+            break
+
+    if not match:
+        return f"No encontré un inquilino activo con el nombre '{tenant_name}'."
+
+    phone = match.get("tenantPhone", "")
+    alias = _get_property_alias(match["propertyId"])
+    display_name = _get_tenant_name(landlord_id, phone) if phone else tenant_name
+
+    if not confirm:
+        return (
+            f"⚠️ ¿Confirmas que quieres eliminar a *{display_name}* ({alias})?\n"
+            "Esto borrará el contrato activo. Los pagos registrados se conservan.\n"
+            "Responde con 'sí, eliminar a {display_name}' para confirmar."
+        )
+
+    # Mark lease as terminated
+    get_table("leases").update_item(
+        Key={"leaseId": match["leaseId"]},
+        UpdateExpression="SET #s = :s",
+        ExpressionAttributeNames={"#s": "status"},
+        ExpressionAttributeValues={":s": "terminated"},
+    )
+
+    # Mark property as vacant
+    get_table("properties").update_item(
+        Key={"propertyId": match["propertyId"]},
+        UpdateExpression="SET #s = :s",
+        ExpressionAttributeNames={"#s": "status"},
+        ExpressionAttributeValues={":s": "vacant"},
+    )
+
+    # Remove tenant record if phone exists
+    if phone:
+        get_table("tenants").delete_item(
+            Key={"landlordId": landlord_id, "tenantPhone": phone}
+        )
+
+    return (
+        f"✅ Inquilino *{display_name}* eliminado.\n"
+        f"El inmueble *{alias}* quedó marcado como vacante.\n"
+        "Los pagos históricos se conservan para tus registros."
     )

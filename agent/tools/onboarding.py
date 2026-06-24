@@ -50,13 +50,18 @@ def parse_money(text: str) -> int:
 
 @tool
 def parse_phone(text: str) -> str:
-    """Normaliza un número colombiano a E.164 (+57...). Acepta formatos: 3001234567, 57-300-123-4567, etc."""
+    """Normaliza un número colombiano a E.164 (+57...). Siempre asume prefijo Colombia (+57). Acepta: 3001234567, 300 123 4567, 57-300-123-4567, +573001234567."""
     digits = re.sub(r"\D", "", text)
-    if digits.startswith("57") and len(digits) == 12:
-        return f"+{digits}"
+    # Strip leading 57 or 0057 if already present
+    if digits.startswith("0057"):
+        digits = digits[4:]
+    elif digits.startswith("57") and len(digits) == 12:
+        digits = digits[2:]
+    # Now digits should be 10-digit Colombian mobile number
     if len(digits) == 10:
         return f"+57{digits}"
-    return f"+{digits}"
+    # Already full with +57 stripped — best effort
+    return f"+57{digits}"
 
 
 # ---------------------------------------------------------------------------
@@ -142,22 +147,25 @@ def add_property(alias: str, canon: int, due_day: int = 5, address: str = "", ci
 def add_tenant_lease(
     property_id: str,
     tenant_name: str,
-    tenant_phone: str,
     canon: int,
     due_day: int,
+    tenant_phone: str = "",
     start_date: str = "",
 ) -> str:
-    """Asocia un inquilino a un inmueble y crea el contrato. tenant_phone en formato colombiano o E.164."""
+    """Asocia un inquilino a un inmueble y crea el contrato. tenant_phone es opcional — si el inquilino no quiere ser contactado o no se tienen sus datos, se omite y el arrendador lleva el registro como ledger privado."""
     landlord_id = _landlord_id()
-    tenant_phone_e164 = parse_phone(tenant_phone)
     start = start_date or datetime.now(timezone.utc).strftime("%Y-%m-%d")
 
-    tenant = Tenant(
-        landlordId=landlord_id,
-        tenantPhone=tenant_phone_e164,
-        name=tenant_name,
-    )
-    get_table("tenants").put_item(Item=tenant.model_dump())
+    # Use a placeholder phone if not provided so the lease can still be created
+    tenant_phone_e164 = parse_phone(tenant_phone) if tenant_phone.strip() else ""
+
+    if tenant_phone_e164:
+        tenant = Tenant(
+            landlordId=landlord_id,
+            tenantPhone=tenant_phone_e164,
+            name=tenant_name,
+        )
+        get_table("tenants").put_item(Item=tenant.model_dump())
 
     lease_id = str(uuid.uuid4())
     lease = Lease(
@@ -180,8 +188,14 @@ def add_tenant_lease(
         ExpressionAttributeValues={":s": "rented"},
     )
 
+    if tenant_phone_e164:
+        contact_line = f"Contacto: {tenant_phone_e164}"
+    else:
+        contact_line = "Sin número registrado — solo tú verás este contrato."
+
     return (
-        f"✅ Inquilino *{tenant_name}* ({tenant_phone_e164}) registrado.\n"
+        f"✅ Inquilino *{tenant_name}* registrado.\n"
+        f"{contact_line}\n"
         f"Canon: ${canon:,} — Día de pago: {due_day} de cada mes.\n"
         f"Contrato ID: {lease_id[:8]}"
     )

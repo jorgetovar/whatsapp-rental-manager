@@ -95,9 +95,12 @@ def job_rent_due_reminder():
         if _payment_exists(lease["leaseId"], period):
             continue
 
+        tenant_phone = lease.get("tenantPhone", "")
+        if not tenant_phone:
+            continue  # no phone registered — landlord-only ledger, skip tenant reminder
+
         canon = int(lease.get("canon", 0))
         alias = _get_property_alias(lease["propertyId"])
-        tenant_phone = lease["tenantPhone"]
 
         msg = (
             f"Hola 👋 Te recuerdo que tu arriendo del *{alias}* "

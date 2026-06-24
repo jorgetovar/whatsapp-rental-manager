@@ -158,7 +158,7 @@ def report_issue(description: str) -> str:
     alias = _get_property_alias(lease["propertyId"])
     return (
         f"✅ Problema reportado en {alias}:\n"
-        f""{description}"\n"
+        f'"{description}"\n'
         "El arrendador fue notificado. Te avisaremos cuando haya novedades."
     )
 

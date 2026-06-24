@@ -263,6 +263,90 @@ def job_anniversary_check(force: bool = False):
                     landlord_id, lease["leaseId"], days_until)
 
 
+def job_annual_report(force: bool = False):
+    """1st of January: send each landlord their annual income/expense report for the prior year."""
+    today = datetime.now(timezone.utc)
+    if not force and not (today.month == 1 and today.day == 1):
+        return
+
+    target_year = str(today.year - 1)
+
+    month_names = {
+        1: "enero", 2: "febrero", 3: "marzo", 4: "abril",
+        5: "mayo", 6: "junio", 7: "julio", 8: "agosto",
+        9: "septiembre", 10: "octubre", 11: "noviembre", 12: "diciembre",
+    }
+
+    for landlord in get_table("landlords").scan().get("Items", []):
+        landlord_id = landlord["landlordId"]
+        landlord_email = landlord.get("email", "")
+        landlord_name = landlord.get("name", "")
+
+        leases_resp = get_table("leases").query(
+            IndexName="landlordId-index",
+            KeyConditionExpression=Key("landlordId").eq(landlord_id),
+        )
+        all_leases = leases_resp.get("Items", [])
+        if not all_leases:
+            continue
+
+        property_ids = list({l["propertyId"] for l in all_leases})
+        alias_map = {}
+        for pid in property_ids:
+            alias_map[pid] = get_table("properties").get_item(Key={"propertyId": pid}).get("Item", {}).get("alias", pid)
+
+        income_by_prop: dict[str, int] = {pid: 0 for pid in property_ids}
+        for lease in all_leases:
+            payments_resp = get_table("payments").query(
+                IndexName="leaseId-period-index",
+                KeyConditionExpression=Key("leaseId").eq(lease["leaseId"]) & Key("period").begins_with(target_year),
+            )
+            for p in payments_resp.get("Items", []):
+                if p.get("status") == "paid":
+                    income_by_prop[lease["propertyId"]] += int(p.get("amount", 0))
+
+        issues_resp = get_table("issues").query(
+            IndexName="landlordId-index",
+            KeyConditionExpression=Key("landlordId").eq(landlord_id),
+        )
+        expenses_by_prop: dict[str, list[dict]] = {pid: [] for pid in property_ids}
+        for issue in issues_resp.get("Items", []):
+            pid = issue.get("propertyId", "")
+            if pid in expenses_by_prop and issue.get("status") == "logged" and issue.get("date", "").startswith(target_year):
+                expenses_by_prop[pid].append(issue)
+
+        total_income = sum(income_by_prop.values())
+        total_deductible = sum(int(e.get("cost", 0)) for exps in expenses_by_prop.values() for e in exps if e.get("deductible", True))
+        net_income = total_income - total_deductible
+
+        lines = []
+        if landlord_name:
+            lines.append(f"Hola {landlord_name} 👋\n")
+        lines.append(f"📊 *Reporte anual {target_year}*\n")
+        for pid in property_ids:
+            alias = alias_map[pid]
+            income = income_by_prop[pid]
+            exps = expenses_by_prop[pid]
+            exp_ded = sum(int(e.get("cost", 0)) for e in exps if e.get("deductible", True))
+            net = income - exp_ded
+            lines.append(f"🏠 *{alias}*")
+            lines.append(f"  Ingresos: {_fmt_amount(income)}")
+            if exp_ded:
+                lines.append(f"  Gastos deducibles: {_fmt_amount(exp_ded)}")
+            lines.append(f"  Neto: {_fmt_amount(net)}")
+        lines.append(f"\n*Total ingresos:* {_fmt_amount(total_income)}")
+        lines.append(f"*Gastos deducibles:* {_fmt_amount(total_deductible)}")
+        lines.append(f"*Ingreso neto declarable:* {_fmt_amount(net_income)}")
+        lines.append("\nEscríbenos si tienes preguntas sobre tu declaración de renta.")
+
+        msg = "\n".join(lines)
+        notify_landlord(
+            landlord_id, msg,
+            subject=f"Reporte anual de arriendos — {target_year}",
+        )
+        logger.info("Annual report sent to landlord %s for year %s", landlord_id, target_year)
+
+
 def register_jobs(scheduler):
     """Register all reminder jobs with an APScheduler instance (local dev)."""
     from apscheduler.triggers.cron import CronTrigger
@@ -271,4 +355,5 @@ def register_jobs(scheduler):
     scheduler.add_job(job_late_landlord_alert, CronTrigger(hour=8, minute=5), id="late_landlord")
     scheduler.add_job(job_monthly_summary, CronTrigger(day=1, hour=9, minute=0), id="monthly_summary")
     scheduler.add_job(job_anniversary_check, CronTrigger(hour=9, minute=10), id="anniversary_check")
+    scheduler.add_job(job_annual_report, CronTrigger(month=1, day=1, hour=9, minute=30), id="annual_report")
     logger.info("Reminder jobs registered.")

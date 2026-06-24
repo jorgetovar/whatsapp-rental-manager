@@ -571,6 +571,95 @@ def update_my_email(email: str) -> str:
 
 
 @tool
+def annual_report(year: str = "") -> str:
+    """Genera el reporte anual de ingresos y gastos por inmueble para la declaración de renta. year en formato YYYY (vacío = año anterior). Envía el reporte por email si el arrendador tiene correo registrado."""
+    err = _require_landlord()
+    if err:
+        return err
+    landlord_id = _landlord_id()
+
+    target_year = year.strip() if year.strip() else str(datetime.now(timezone.utc).year - 1)
+
+    # Fetch all leases (active + terminated) for this landlord
+    leases_resp = get_table("leases").query(
+        IndexName="landlordId-index",
+        KeyConditionExpression=Key("landlordId").eq(landlord_id),
+    )
+    all_leases = leases_resp.get("Items", [])
+    if not all_leases:
+        return f"No tienes contratos registrados para {target_year}."
+
+    property_ids = list({l["propertyId"] for l in all_leases})
+
+    # Build propertyId → alias map
+    alias_map = {}
+    for pid in property_ids:
+        alias_map[pid] = _get_property_alias(pid)
+
+    # Income: payments for this year grouped by propertyId
+    income_by_prop: dict[str, int] = {pid: 0 for pid in property_ids}
+    for lease in all_leases:
+        payments_resp = get_table("payments").query(
+            IndexName="leaseId-period-index",
+            KeyConditionExpression=Key("leaseId").eq(lease["leaseId"]) & Key("period").begins_with(target_year),
+        )
+        for p in payments_resp.get("Items", []):
+            if p.get("status") == "paid":
+                income_by_prop[lease["propertyId"]] = income_by_prop.get(lease["propertyId"], 0) + int(p.get("amount", 0))
+
+    # Expenses: issues with status="logged" for this year, grouped by propertyId
+    expenses_by_prop: dict[str, list[dict]] = {pid: [] for pid in property_ids}
+    for pid in property_ids:
+        issues_resp = get_table("issues").query(
+            IndexName="landlordId-index",
+            KeyConditionExpression=Key("landlordId").eq(landlord_id),
+        )
+        for issue in issues_resp.get("Items", []):
+            if issue.get("propertyId") == pid and issue.get("status") == "logged" and issue.get("date", "").startswith(target_year):
+                expenses_by_prop[pid].append(issue)
+
+    total_income = sum(income_by_prop.values())
+    total_expenses = sum(int(e.get("cost", 0)) for exps in expenses_by_prop.values() for e in exps)
+    total_deductible = sum(int(e.get("cost", 0)) for exps in expenses_by_prop.values() for e in exps if e.get("deductible", True))
+    net_income = total_income - total_deductible
+
+    # Build chat response
+    lines = [f"📊 *Reporte anual {target_year}*\n"]
+    for pid in property_ids:
+        alias = alias_map[pid]
+        income = income_by_prop[pid]
+        exps = expenses_by_prop[pid]
+        exp_total = sum(int(e.get("cost", 0)) for e in exps)
+        exp_ded = sum(int(e.get("cost", 0)) for e in exps if e.get("deductible", True))
+        net = income - exp_ded
+        lines.append(f"🏠 *{alias}*")
+        lines.append(f"  Ingresos: {_fmt_amount(income)}")
+        if exp_total:
+            lines.append(f"  Gastos: {_fmt_amount(exp_total)} ({_fmt_amount(exp_ded)} deducible)")
+        lines.append(f"  Neto deducible: {_fmt_amount(net)}")
+
+    lines.append(f"\n*Total ingresos:* {_fmt_amount(total_income)}")
+    lines.append(f"*Total gastos deducibles:* {_fmt_amount(total_deductible)}")
+    lines.append(f"*Ingreso neto declarable:* {_fmt_amount(net_income)}")
+
+    chat_msg = "\n".join(lines)
+
+    # Send detailed email if the landlord has an email on file
+    landlord = get_table("landlords").get_item(Key={"landlordId": landlord_id}).get("Item", {})
+    landlord_email = landlord.get("email", "")
+    if landlord_email:
+        from agent.notifications import send_email
+        send_email(
+            to_email=landlord_email,
+            subject=f"Reporte anual de arriendos — {target_year}",
+            text=chat_msg,
+        )
+        chat_msg += "\n\n📧 También te lo enviamos a tu correo."
+
+    return chat_msg
+
+
+@tool
 def remove_tenant(tenant_name: str, confirm: bool = False) -> str:
     """Elimina un inquilino y su contrato activo. confirm debe ser True para ejecutar el borrado. Úsalo cuando hay un error de registro o el contrato terminó."""
     err = _require_landlord()

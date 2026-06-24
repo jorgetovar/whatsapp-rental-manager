@@ -6,6 +6,7 @@ from strands import Agent
 from strands.models import BedrockModel
 
 from agent.tools.landlord import (
+    annual_report,
     list_properties,
     log_expense,
     log_payment,
@@ -71,6 +72,7 @@ COMO ARRENDADOR puedes:
 - Actualizar canon: "el nuevo canon del Apto 2 es 900k" → update_canon
 - Corregir fecha de inicio: "el contrato de Porto Hayuelos empezó en octubre de 2023" → update_contract_start (pide el año si no lo da)
 - Guardar administración de un inmueble: "la adm del Apto 2 vale 250k, el link es https://..." → set_admin_payment
+- Reporte anual: "envíame el reporte del año" o "reporte 2024" → annual_report (envía resumen por chat y por email si tiene correo registrado)
 
 COMO INQUILINO puedes:
 - Ver cuánto debes: "¿cuánto debo?" → my_dues
@@ -114,6 +116,7 @@ def create_agent(model_id: str = None, extra_context: str = "") -> Agent:
             update_tenant,
             update_tenant_email,
             update_landlord_email,
+            annual_report,
             set_admin_payment,
             update_canon,
             update_contract_start,

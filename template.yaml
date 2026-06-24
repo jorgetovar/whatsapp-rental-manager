@@ -162,6 +162,32 @@ Resources:
             ScheduleExpression: 'cron(10 14 * * ? *)'  # 9:10am America/Bogota
             ScheduleExpressionTimezone: America/Bogota
 
+  # ── Reminder: annual income/expense report ───────────────────────────────
+  AnnualReportFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      FunctionName: miarriendobot-annual-report
+      Handler: reminders.annual_report.lambda_handler
+      CodeUri: .
+      Policies:
+        - DynamoDBReadPolicy:
+            TableName: rental_landlords
+        - DynamoDBReadPolicy:
+            TableName: rental_leases
+        - DynamoDBReadPolicy:
+            TableName: rental_payments
+        - DynamoDBReadPolicy:
+            TableName: rental_properties
+        - DynamoDBReadPolicy:
+            TableName: rental_issues
+        - !Ref SesPolicy
+      Events:
+        Schedule:
+          Type: ScheduleV2
+          Properties:
+            ScheduleExpression: 'cron(30 14 1 1 ? *)'  # 9:30am America/Bogota, Jan 1st
+            ScheduleExpressionTimezone: America/Bogota
+
 Outputs:
   WebhookUrl:
     Description: Telegram webhook URL — register with setWebhook after deploy

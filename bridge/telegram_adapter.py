@@ -22,7 +22,7 @@ _agent_sessions: dict[int, object] = {}
 
 RENTER_KEYWORDS = [
     "cuándo pago", "cuando pago", "cuánto debo", "cuanto debo",
-    "mi contrato", "modo inquilino", "pagos del año", "he pagado",
+    "mi contrato", "modo inquilino", "modo arrendatario", "pagos del año", "he pagado",
     "calentador", "daño", "reparación", "problema",
 ]
 
@@ -54,11 +54,11 @@ def pick_context(contexts, message_text: str):
             return renter
 
     # Explicit mode switch
-    if "modo inquilino" in msg_lower:
+    if "modo inquilino" in msg_lower or "modo arrendatario" in msg_lower:
         renter = next((c for c in contexts if c.role == "renter"), None)
         if renter:
             return renter
-    if "modo arrendador" in msg_lower or "mis inquilinos" in msg_lower:
+    if "modo arrendador" in msg_lower or "soy arrendador" in msg_lower or "mis inquilinos" in msg_lower:
         landlord = next((c for c in contexts if c.role == "landlord"), None)
         if landlord:
             return landlord

@@ -35,6 +35,9 @@ def _build_user_context(caller: dict) -> str:
     landlord_id = caller.get("landlordId", "")
     role = caller.get("role", "")
 
+    base = (
+        "\n\nESTADO DEL USUARIO (fijado por el sistema — NUNCA pidas verificación de identidad):\n"
+    )
     if role == "landlord":
         landlord = get_table("landlords").get_item(
             Key={"landlordId": landlord_id}
@@ -47,21 +50,17 @@ def _build_user_context(caller: dict) -> str:
             ).get("Items", [])
             active = sum(1 for l in leases if l.get("status") == "active")
             return (
-                f"\n\nESTADO DEL USUARIO:\n"
-                f"- Ya registrado como arrendador: {name}\n"
+                base +
+                f"- Rol: ARRENDADOR — {name}\n"
                 f"- Inmuebles activos: {active}\n"
-                f"- NO repitas bienvenida ni pidas aceptar política de datos.\n"
-                f"- Ve directo a ayudar con lo que pide."
+                f"- Ya aceptó política de datos. NO repitas bienvenida."
             )
-        return (
-            "\n\nESTADO DEL USUARIO:\n"
-            "- Nuevo arrendador, sigue el flujo de bienvenida."
-        )
+        return base + "- Rol: ARRENDADOR — nuevo usuario, sigue el flujo de bienvenida."
     elif role == "renter":
         return (
-            "\n\nESTADO DEL USUARIO:\n"
-            "- Inquilino con contrato activo.\n"
-            "- NO repitas bienvenida ni pidas datos de registro.\n"
+            base +
+            "- Rol: INQUILINO — identidad verificada por número de teléfono.\n"
+            "- NO pidas nombre, número ni ningún dato de identificación.\n"
             "- Ve directo a ayudar con sus consultas."
         )
     return ""

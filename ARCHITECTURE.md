@@ -386,10 +386,11 @@ _TTL_SECONDS = 86400  # 24h auto-expiry via DynamoDB TTL
 
 def load_history(chat_id: str) -> list:
     item = get_table("conversations").get_item(Key={"chatId": chat_id})
-    return json.loads(item.get("Item", {}).get("messages", "[]"))
+    messages = json.loads(item.get("Item", {}).get("messages", "[]"))
+    return _sanitize_messages(messages)
 
 def save_history(chat_id: str, messages: list) -> None:
-    trimmed = _strip_metadata(messages)[-_MAX_MESSAGES:]
+    trimmed = _sanitize_messages(_strip_metadata(messages)[-_MAX_MESSAGES:])
     get_table("conversations").put_item(Item={
         "chatId": chat_id,
         "messages": json.dumps(trimmed),
@@ -407,6 +408,21 @@ no cost — conversations just disappear after 24 hours.
 **The trim (`[-_MAX_MESSAGES:]`)**: DynamoDB items have a 400KB size limit.
 Keeping only the last 20 messages prevents hitting that limit while still giving
 Claude enough context for a coherent conversation.
+
+**History sanitization (`_sanitize_messages`)**: Bedrock's Converse API requires
+every assistant `toolUse` block to be immediately followed by a user `toolResult`
+block with the matching ID. Trimming the history to 20 messages can cut through a
+tool-use/result pair, leaving a dangling `toolUse` at the start or a dangling
+`toolResult` at the end. `_sanitize_messages` enforces two invariants:
+
+1. The first message must be a user message with at least one `text` block — not
+   a bare `toolResult` orphaned by having its parent `toolUse` trimmed away.
+2. Every assistant `toolUse` must be followed by a user message that covers all
+   those IDs with `toolResult` blocks; otherwise the assistant message and
+   everything after it is dropped.
+
+Without this, a trimmed history causes `ValidationException: Expected toolResult
+blocks` from Bedrock on the very next user message.
 
 ---
 
@@ -560,13 +576,22 @@ AWS can rotate the underlying key without you touching Route 53.
 
 ### SES sandbox vs production
 
-By default, SES accounts start in **sandbox mode**:
-- Can only send TO verified email addresses
-- Sending limits are very low
+By default, SES accounts start in **sandbox mode** — can only send to verified
+addresses, low sending limits. **This account is in production mode** (requested
+via `aws sesv2 put-account-details --production-access-enabled`). Emails can be
+sent to any address without prior verification.
 
-To move to production: open a Service Quota increase request in the AWS Console
-under SES → "Sending limits". Until then, add recipient emails to SES verified
-identities or you'll get `MessageRejected` errors.
+To request production access on a new account:
+```bash
+AWS_PROFILE=default-c1 aws sesv2 put-account-details \
+  --production-access-enabled \
+  --mail-type TRANSACTIONAL \
+  --website-url "https://your-site-or-linkedin" \
+  --use-case-description "..." \
+  --region us-east-1
+```
+AWS reviews the request and typically approves within 24 hours. Status visible at:
+SES Console → Account dashboard, or `aws sesv2 get-account --query ProductionAccessEnabled`.
 
 ---
 

@@ -1,4 +1,4 @@
-# Phase 2 — Smart Reminders & Email Notifications (🔜 Next)
+# Phase 2 — Smart Reminders & Email Notifications (✅ Done)
 
 Replace in-process APScheduler with production-grade EventBridge Scheduler, add contract anniversary alerts, and introduce email as a second notification channel via Amazon SES.
 
@@ -68,17 +68,16 @@ Email is important for formal communication: lease renewals, canon increase noti
 
 ### Implementation
 
-- Landlord provides email during onboarding (already in `Landlord.email` field)
-- Add `tenant_email` to `Tenant` model (optional, same as phone)
-- Each reminder Lambda checks if email is set → calls `ses.send_email()` in addition to chat message
-- SES sender: verified domain or single address (e.g. `notificaciones@rentaclara.co`)
-- Start with SES sandbox → request production access once sending patterns are established
+- Landlord and tenant emails are registered via the bot ("registra el correo de Diana")
+- Each reminder Lambda checks if email is set → calls `ses.send_email()` in addition to Telegram
+- SES sender: `noreply@bacatacloud.com` (verified domain with SPF + DKIM in Route 53)
+- **SES is in production mode** — can send to any email address without prior verification
 
-### New fields
+### Fields
 
 ```
-Landlord.email        (already exists — ensure collected at onboarding)
-Tenant.email          (new, optional)
+Landlord.email        collected at onboarding or via bot command
+Tenant.email          optional, registered by landlord via bot
 ```
 
 ### Year-end report

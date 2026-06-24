@@ -76,26 +76,21 @@ Reminders survive bot restarts and scale independently.
 
 ---
 
-### M6 — Voice notes (Amazon Transcribe)
-Landlords often send voice notes instead of typing.
+### M6 — Contract anniversary reminders
+When a lease reaches its 1-year anniversary, rent must increase by IPC (Colombia). The app should:
 
-- Telegram sends `voice` messages as OGG/OPUS files
-- Bridge downloads the file, uploads to S3, calls Amazon Transcribe
-- Transcribed text is passed to the agent as a regular message
-- Same tools, same flow — only the input pre-processing changes
+- 30 days before anniversary → landlord alert: "El contrato del Apto 2 cumple un año el [date]. Recuerda ajustar el canon según el IPC vigente."
+- On the anniversary date → reminder with suggested new canon based on stored `incrementBasis`
+- Landlord confirms the new canon → `update_canon` tool updates the Lease and future payments
+- Tenant notified of the new amount via a message
 
----
-
-### M7 — Payment receipt photos (S3)
-Renters send a photo of their Nequi/Daviplata confirmation.
-
-- Bridge downloads the image, stores in S3 under `receipts/{landlordId}/{leaseId}/{date}`
-- Payment record updated with `receiptKey`
-- Landlord can request the receipt via a query
+**Data needed:** `startDate` already stored on Lease. `incrementBasis` (default IPC) already stored.
+**New job:** daily EventBridge check for leases with anniversary in 30 days.
+**New tool:** `update_canon(property_alias, new_canon)` — updates Lease + notifies tenant.
 
 ---
 
-### M8 — Contract RAG (Bedrock Knowledge Bases)
+### M7 — Contract RAG (Bedrock Knowledge Bases)
 Renters ask natural language questions about their own contract.
 
 ```
@@ -113,6 +108,7 @@ Renter: "¿cuál es el preaviso?" → retrieve tool with leaseId metadata filter
 ---
 
 ### M9 — WhatsApp channel (AWS End User Messaging)
+
 Replace the Telegram adapter with a production WhatsApp bridge.
 
 ```
@@ -157,6 +153,18 @@ Migration: wrap `agent/agent.py` in an AgentCore Runtime handler; bridge Lambda 
 - Bureau/KYC integration via AgentCore Gateway (Datacrédito / TransUnion)
 - SIC-registered data treatment policy required before launch
 - Per-event consent: `bureau_check`, `share_signal`
+
+---
+
+## Nice to have (NTH — not in current scope)
+
+These are deliberately deferred to keep the app text-only and simple.
+
+| Feature | Why deferred |
+|---------|-------------|
+| Voice notes (Amazon Transcribe) | Adds infra complexity (S3, Transcribe). Text-only is sufficient for MVP. |
+| Payment receipt photos (S3) | Landlords confirm payments verbally; photo storage adds cost and complexity. |
+| Companion web app | Chat-first is the core UX. Web dashboard is Phase 2+. |
 
 ---
 

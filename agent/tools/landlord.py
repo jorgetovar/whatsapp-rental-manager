@@ -352,8 +352,9 @@ def update_contract_start(property_alias: str, start_date: str) -> str:
     landlord_id = _landlord_id()
 
     leases = _get_active_leases(landlord_id)
+    pa_lower = property_alias.lower()
     match = next(
-        (l for l in leases if _get_property_alias(l["propertyId"]).lower() == property_alias.lower()),
+        (l for l in leases if pa_lower in _get_property_alias(l["propertyId"]).lower()),
         None,
     )
     if not match:
@@ -385,8 +386,9 @@ def update_canon(property_alias: str, new_canon: int) -> str:
     landlord_id = _landlord_id()
 
     leases = _get_active_leases(landlord_id)
+    pa_lower = property_alias.lower()
     match = next(
-        (l for l in leases if _get_property_alias(l["propertyId"]).lower() == property_alias.lower()),
+        (l for l in leases if pa_lower in _get_property_alias(l["propertyId"]).lower()),
         None,
     )
     if not match:

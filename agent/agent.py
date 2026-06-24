@@ -75,7 +75,7 @@ FORMATO DE RESPUESTA:
 """
 
 
-def create_agent(model_id: str = None) -> Agent:
+def create_agent(model_id: str = None, extra_context: str = "") -> Agent:
     model_id = model_id or os.environ.get("BEDROCK_MODEL_ID", "us.anthropic.claude-sonnet-4-6")
     boto_session = boto3.Session(
         profile_name=os.environ.get("AWS_PROFILE"),
@@ -84,7 +84,7 @@ def create_agent(model_id: str = None) -> Agent:
     model = BedrockModel(model_id=model_id, boto_session=boto_session)
     return Agent(
         model=model,
-        system_prompt=SYSTEM_PROMPT,
+        system_prompt=SYSTEM_PROMPT + extra_context,
         tools=[
             accept_consent,
             save_landlord,

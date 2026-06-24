@@ -28,6 +28,45 @@ def _verify_signature(secret: str, header: str) -> bool:
     return hmac.compare_digest(secret, header or "")
 
 
+def _build_user_context(caller: dict) -> str:
+    from boto3.dynamodb.conditions import Key
+    from db.client import get_table
+
+    landlord_id = caller.get("landlordId", "")
+    role = caller.get("role", "")
+
+    if role == "landlord":
+        landlord = get_table("landlords").get_item(
+            Key={"landlordId": landlord_id}
+        ).get("Item")
+        if landlord:
+            name = landlord.get("name", "")
+            leases = get_table("leases").query(
+                IndexName="landlordId-index",
+                KeyConditionExpression=Key("landlordId").eq(landlord_id),
+            ).get("Items", [])
+            active = sum(1 for l in leases if l.get("status") == "active")
+            return (
+                f"\n\nESTADO DEL USUARIO:\n"
+                f"- Ya registrado como arrendador: {name}\n"
+                f"- Inmuebles activos: {active}\n"
+                f"- NO repitas bienvenida ni pidas aceptar política de datos.\n"
+                f"- Ve directo a ayudar con lo que pide."
+            )
+        return (
+            "\n\nESTADO DEL USUARIO:\n"
+            "- Nuevo arrendador, sigue el flujo de bienvenida."
+        )
+    elif role == "renter":
+        return (
+            "\n\nESTADO DEL USUARIO:\n"
+            "- Inquilino con contrato activo.\n"
+            "- NO repitas bienvenida ni pidas datos de registro.\n"
+            "- Ve directo a ayudar con sus consultas."
+        )
+    return ""
+
+
 def _store_chat_id(caller: dict, chat_id: int):
     from db.client import get_table
     chat_id_str = str(chat_id)
@@ -80,7 +119,8 @@ def lambda_handler(event: dict, context) -> dict:
     _store_chat_id(caller.model_dump(), update.effective_chat.id)
 
     try:
-        response = create_agent()(text)
+        user_ctx = _build_user_context(caller.model_dump())
+        response = create_agent(extra_context=user_ctx)(text)
         reply = str(response)
     except Exception:
         logger.exception("Agent error for user %s", user_id)

@@ -164,7 +164,7 @@ def who_owes(period: str = "") -> str:
 
 @tool
 def monthly_summary(period: str = "") -> str:
-    """Resumen del mes: total recaudado, total pendiente, número de inmuebles activos."""
+    """Resumen del mes: total recaudado, total pendiente, detalle por inmueble."""
     err = _require_landlord()
     if err:
         return err
@@ -172,24 +172,39 @@ def monthly_summary(period: str = "") -> str:
     period = period or _current_period()
     leases = _get_active_leases(landlord_id)
 
-    total_canon = sum(int(l.get("canon", 0)) for l in leases)
+    if not leases:
+        return "No tienes inmuebles arrendados activos."
+
+    paid_lines = []
+    pending_lines = []
     collected = 0
-    paid_count = 0
 
     for lease in leases:
+        alias = _get_property_alias(lease["propertyId"])
+        canon = int(lease.get("canon", 0))
+        tenant = _get_tenant_name(landlord_id, lease.get("tenantPhone", ""))
         if _payment_exists(lease["leaseId"], period):
-            collected += int(lease.get("canon", 0))
-            paid_count += 1
+            collected += canon
+            paid_lines.append(f"  ✅ {alias} — {tenant} ({_fmt_amount(canon)})")
+        else:
+            pending_lines.append(f"  ⏳ {alias} — {tenant} ({_fmt_amount(canon)})")
 
-    pending_count = len(leases) - paid_count
-    pending_amount = total_canon - collected
-
-    return (
-        f"📊 Resumen {period}\n"
-        f"Inmuebles activos: {len(leases)}\n"
-        f"Recaudado: {_fmt_amount(collected)} ({paid_count}/{len(leases)} pagos)\n"
-        f"Pendiente: {_fmt_amount(pending_amount)} ({pending_count} inquilinos)"
+    total = collected + sum(
+        int(l.get("canon", 0)) for l in leases
+        if not _payment_exists(l["leaseId"], period)
     )
+    pending_amount = total - collected
+
+    lines = [f"📊 *Resumen {period}*\n"]
+    if paid_lines:
+        lines.append("*Pagaron:*")
+        lines.extend(paid_lines)
+    if pending_lines:
+        lines.append("\n*Pendientes:*")
+        lines.extend(pending_lines)
+    lines.append(f"\nRecaudado: {_fmt_amount(collected)} de {_fmt_amount(total)}")
+
+    return "\n".join(lines)
 
 
 @tool

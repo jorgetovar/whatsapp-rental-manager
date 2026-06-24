@@ -40,6 +40,8 @@ Resources:
             TableName: rental_issues
         - DynamoDBCrudPolicy:
             TableName: rental_consent_records
+        - DynamoDBCrudPolicy:
+            TableName: rental_conversations
         - Statement:
             Effect: Allow
             Action:
@@ -186,6 +188,26 @@ Resources:
           Type: ScheduleV2
           Properties:
             ScheduleExpression: 'cron(30 14 1 1 ? *)'  # 9:30am America/Bogota, Jan 1st
+            ScheduleExpressionTimezone: America/Bogota
+
+  # ── Reminder: admin fee due today ────────────────────────────────────────
+  AdminFeeReminderFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      FunctionName: miarriendobot-admin-fee-reminder
+      Handler: reminders.admin_fee_reminder.lambda_handler
+      CodeUri: .
+      Policies:
+        - DynamoDBReadPolicy:
+            TableName: rental_landlords
+        - DynamoDBReadPolicy:
+            TableName: rental_properties
+        - !Ref SesPolicy
+      Events:
+        Schedule:
+          Type: ScheduleV2
+          Properties:
+            ScheduleExpression: 'cron(15 13 * * ? *)'  # 8:15am America/Bogota
             ScheduleExpressionTimezone: America/Bogota
 
 Outputs:

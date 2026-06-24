@@ -110,6 +110,12 @@ TABLES = [
         ],
     },
     {
+        "TableName": "rental_conversations",
+        "KeySchema": [{"AttributeName": "chatId", "KeyType": "HASH"}],
+        "AttributeDefinitions": [{"AttributeName": "chatId", "AttributeType": "S"}],
+        "ttl_attribute": "ttl",
+    },
+    {
         "TableName": "rental_consent_records",
         "KeySchema": [{"AttributeName": "consentId", "KeyType": "HASH"}],
         "AttributeDefinitions": [
@@ -164,16 +170,25 @@ def create_table(client, definition: dict):
     if "GlobalSecondaryIndexes" in definition:
         params["GlobalSecondaryIndexes"] = definition["GlobalSecondaryIndexes"]
 
+    created = False
     try:
         client.create_table(**params)
         waiter = client.get_waiter("table_exists")
         waiter.wait(TableName=table_name)
         print(f"Created: {table_name}")
+        created = True
     except ClientError as e:
         if e.response["Error"]["Code"] == "ResourceInUseException":
             print(f"Skipped (already exists): {table_name}")
         else:
             raise
+
+    if created and "ttl_attribute" in definition:
+        client.update_time_to_live(
+            TableName=table_name,
+            TimeToLiveSpecification={"Enabled": True, "AttributeName": definition["ttl_attribute"]},
+        )
+        print(f"TTL enabled on {table_name}.{definition['ttl_attribute']}")
 
 
 def main():

@@ -347,6 +347,53 @@ def job_annual_report(force: bool = False):
         logger.info("Annual report sent to landlord %s for year %s", landlord_id, target_year)
 
 
+def job_admin_fee_reminder(force: bool = False):
+    """On adminDueDay, remind landlords with adminReminder=True to pay and verify their admin fee."""
+    today = datetime.now(timezone.utc)
+
+    resp = get_table("properties").scan(
+        FilterExpression="adminReminder = :t AND adminDueDay > :z",
+        ExpressionAttributeValues={":t": True, ":z": 0},
+    )
+    props = resp.get("Items", [])
+
+    for prop in props:
+        due_day = int(prop.get("adminDueDay", 0))
+        if not force and today.day != due_day:
+            continue
+
+        landlord_id = prop.get("landlordId", "")
+        if not landlord_id:
+            continue
+
+        alias = prop.get("alias", prop.get("propertyId", "inmueble"))
+        admin_fee = int(prop.get("adminFee", 0))
+        admin_url = prop.get("adminPaymentUrl", "")
+
+        fee_line = f"Cuota: {_fmt_amount(admin_fee)}" if admin_fee else ""
+        url_line = f"Link de pago: {admin_url}" if admin_url else ""
+
+        body_parts = [p for p in [fee_line, url_line] if p]
+        body = "\n".join(body_parts)
+
+        msg = (
+            f"🏢 *Recordatorio — Administración {alias}*\n\n"
+            f"Hoy vence la cuota de administración de *{alias}*.\n"
+        )
+        if body:
+            msg += f"\n{body}\n"
+        msg += (
+            "\nPor favor verifica que el pago fue procesado correctamente "
+            "en el portal antes de darlo por pagado."
+        )
+
+        notify_landlord(
+            landlord_id, msg,
+            subject=f"Administración {alias} — vence hoy, verifica el pago",
+        )
+        logger.info("Admin fee reminder sent to landlord %s for property %s", landlord_id, prop.get("propertyId"))
+
+
 def register_jobs(scheduler):
     """Register all reminder jobs with an APScheduler instance (local dev)."""
     from apscheduler.triggers.cron import CronTrigger
@@ -356,4 +403,5 @@ def register_jobs(scheduler):
     scheduler.add_job(job_monthly_summary, CronTrigger(day=1, hour=9, minute=0), id="monthly_summary")
     scheduler.add_job(job_anniversary_check, CronTrigger(hour=9, minute=10), id="anniversary_check")
     scheduler.add_job(job_annual_report, CronTrigger(month=1, day=1, hour=9, minute=30), id="annual_report")
+    scheduler.add_job(job_admin_fee_reminder, CronTrigger(hour=8, minute=15), id="admin_fee_reminder")
     logger.info("Reminder jobs registered.")

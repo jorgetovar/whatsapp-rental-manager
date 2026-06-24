@@ -412,8 +412,10 @@ def set_admin_payment(
     admin_fee: int = 0,
     payment_url: str = "",
     paid_through: str = "",
+    due_day: int = 0,
+    reminder: bool = None,
 ) -> str:
-    """Guarda o actualiza la administración de un inmueble: monto, link de pago y/o fecha pagada. admin_fee en pesos COP. payment_url es el link del portal (ej. avalpaycenter). paid_through es la fecha hasta la que está pagada en formato YYYY-MM-DD. Los campos vacíos/cero no sobreescriben lo existente."""
+    """Guarda o actualiza la administración de un inmueble. admin_fee en pesos COP. payment_url es el link del portal (ej. avalpaycenter). paid_through es la fecha hasta la que está pagada en formato YYYY-MM-DD. due_day es el día del mes en que vence la cuota (1-31). reminder=True activa el recordatorio automático ese día; reminder=False lo desactiva. Los campos vacíos/cero/None no sobreescriben lo existente."""
     err = _require_landlord()
     if err:
         return err
@@ -436,7 +438,10 @@ def set_admin_payment(
         except ValueError:
             return f"Formato de fecha inválido: '{paid_through}'. Usa YYYY-MM-DD, por ejemplo 2025-06-05."
 
-    updates, values, names = [], {}, {}
+    if due_day and not (1 <= due_day <= 31):
+        return f"due_day debe estar entre 1 y 31, recibí {due_day}."
+
+    updates, values = [], {}
     if admin_fee:
         updates.append("adminFee = :f")
         values[":f"] = admin_fee
@@ -446,6 +451,12 @@ def set_admin_payment(
     if paid_through:
         updates.append("adminPaidThrough = :p")
         values[":p"] = paid_through
+    if due_day:
+        updates.append("adminDueDay = :dd")
+        values[":dd"] = due_day
+    if reminder is not None:
+        updates.append("adminReminder = :r")
+        values[":r"] = reminder
 
     if not updates:
         return "No se indicó ningún valor para actualizar."
@@ -464,6 +475,10 @@ def set_admin_payment(
         parts.append(f"Link: {payment_url.strip()}")
     if paid_through:
         parts.append(f"Pagado hasta: {paid_through}")
+    if due_day:
+        parts.append(f"Vence día {due_day}")
+    if reminder is not None:
+        parts.append("Recordatorio activado ✅" if reminder else "Recordatorio desactivado")
     return f"✅ *{alias}* actualizado — " + " · ".join(parts)
 
 

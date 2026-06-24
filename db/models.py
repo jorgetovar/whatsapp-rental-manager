@@ -22,6 +22,8 @@ class Property(BaseModel):
     adminFee: int = 0
     adminPaymentUrl: str = ""
     adminPaidThrough: str = ""
+    adminDueDay: int = 0
+    adminReminder: bool = False
     status: str = "vacant"
 
 

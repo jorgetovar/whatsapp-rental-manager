@@ -8,6 +8,7 @@ from telegram import Bot, Update
 
 from agent.agent import create_agent
 from agent.tools.onboarding import CURRENT_CONTEXT
+from bridge.conversation_store import load_history, save_history
 from bridge.role_resolver import resolve_caller_sync
 from bridge.telegram_adapter import get_phone_for_user, pick_context
 
@@ -117,10 +118,14 @@ def lambda_handler(event: dict, context) -> dict:
     CURRENT_CONTEXT.update(caller.model_dump())
     _store_chat_id(caller.model_dump(), update.effective_chat.id)
 
+    chat_id = str(update.effective_chat.id)
     try:
         user_ctx = _build_user_context(caller.model_dump())
-        response = create_agent(extra_context=user_ctx)(text)
+        agent = create_agent(extra_context=user_ctx)
+        agent.messages = load_history(chat_id)
+        response = agent(text)
         reply = str(response)
+        save_history(chat_id, agent.messages)
     except Exception:
         logger.exception("Agent error for user %s", user_id)
         reply = "Lo siento, ocurrió un error. Por favor intenta de nuevo. 🙏"

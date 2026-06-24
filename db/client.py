@@ -13,6 +13,7 @@ TABLE_NAMES = {
     "payments": "rental_payments",
     "issues": "rental_issues",
     "consent_records": "rental_consent_records",
+    "conversations": "rental_conversations",
 }
 
 

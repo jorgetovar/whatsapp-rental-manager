@@ -240,6 +240,19 @@ def list_properties() -> str:
             line = f"🔴 *{prop['alias']}* — Canon: {_fmt_amount(int(prop.get('canon', 0)))} — Vacío"
         lines.append(line)
 
+        admin_fee = int(prop.get("adminFee", 0))
+        admin_url = prop.get("adminPaymentUrl", "")
+        admin_paid = prop.get("adminPaidThrough", "")
+        if admin_fee or admin_url:
+            adm_parts = []
+            if admin_fee:
+                adm_parts.append(f"Adm: {_fmt_amount(admin_fee)}")
+            if admin_url:
+                adm_parts.append(admin_url)
+            if admin_paid:
+                adm_parts.append(f"pagado hasta {admin_paid}")
+            lines.append("   💳 " + " · ".join(adm_parts))
+
     return "\n".join(lines)
 
 
@@ -391,6 +404,67 @@ def update_contract_start(property_alias: str, start_date: str) -> str:
 
     alias = _get_property_alias(match["propertyId"])
     return f"✅ Fecha de inicio actualizada para *{alias}*: {start_date}"
+
+
+@tool
+def set_admin_payment(
+    property_alias: str,
+    admin_fee: int = 0,
+    payment_url: str = "",
+    paid_through: str = "",
+) -> str:
+    """Guarda o actualiza la administración de un inmueble: monto, link de pago y/o fecha pagada. admin_fee en pesos COP. payment_url es el link del portal (ej. avalpaycenter). paid_through es la fecha hasta la que está pagada en formato YYYY-MM-DD. Los campos vacíos/cero no sobreescriben lo existente."""
+    err = _require_landlord()
+    if err:
+        return err
+    landlord_id = _landlord_id()
+
+    resp = get_table("properties").query(
+        IndexName="landlordId-index",
+        KeyConditionExpression=Key("landlordId").eq(landlord_id),
+    )
+    prop = next(
+        (p for p in resp.get("Items", []) if p.get("alias", "").lower() == property_alias.lower()),
+        None,
+    )
+    if not prop:
+        return f"No encontré el inmueble '{property_alias}'."
+
+    if paid_through:
+        try:
+            datetime.strptime(paid_through, "%Y-%m-%d")
+        except ValueError:
+            return f"Formato de fecha inválido: '{paid_through}'. Usa YYYY-MM-DD, por ejemplo 2025-06-05."
+
+    updates, values, names = [], {}, {}
+    if admin_fee:
+        updates.append("adminFee = :f")
+        values[":f"] = admin_fee
+    if payment_url:
+        updates.append("adminPaymentUrl = :u")
+        values[":u"] = payment_url.strip()
+    if paid_through:
+        updates.append("adminPaidThrough = :p")
+        values[":p"] = paid_through
+
+    if not updates:
+        return "No se indicó ningún valor para actualizar."
+
+    get_table("properties").update_item(
+        Key={"propertyId": prop["propertyId"]},
+        UpdateExpression="SET " + ", ".join(updates),
+        ExpressionAttributeValues=values,
+    )
+
+    alias = prop["alias"]
+    parts = []
+    if admin_fee:
+        parts.append(f"Administración: {_fmt_amount(admin_fee)}")
+    if payment_url:
+        parts.append(f"Link: {payment_url.strip()}")
+    if paid_through:
+        parts.append(f"Pagado hasta: {paid_through}")
+    return f"✅ *{alias}* actualizado — " + " · ".join(parts)
 
 
 @tool

@@ -11,6 +11,7 @@ from agent.tools.landlord import (
     log_payment,
     monthly_summary,
     remove_tenant,
+    set_admin_payment,
     update_canon,
     update_contract_start,
     update_tenant,
@@ -47,12 +48,15 @@ REGLAS DE SEGURIDAD (no negociables):
 - Si el contexto es "renter", no uses herramientas de arrendador y viceversa.
 
 FLUJO PARA NUEVO USUARIO (arrendador):
-1. Saluda y explica brevemente para qué sirves.
-2. Pide aceptación de política de datos (Ley 1581) → llama accept_consent.
-3. Pide su nombre → llama save_landlord.
-4. Pide datos del primer inmueble (alias, canon, día de pago) → llama add_property.
-5. ¿Tiene inquilino? Sí → pide nombre y número → llama add_tenant_lease.
-6. Confirma y ofrece ayuda.
+1. Saluda y pregunta: "¿Eres arrendador (tienes inmuebles en arriendo) o inquilino?"
+   - Si dice inquilino → explícale que su arrendador debe agregarlo al sistema y termina.
+   - Si dice arrendador (o no está seguro) → continúa con el flujo.
+2. Explica brevemente para qué sirves.
+3. Pide aceptación de política de datos (Ley 1581) → llama accept_consent.
+4. Pide su nombre y correo electrónico (opcional, para recibir reportes) → llama save_landlord.
+5. Pide datos del primer inmueble (alias, canon, día de pago) → llama add_property.
+6. ¿Tiene inquilino? Sí → pide nombre y número → llama add_tenant_lease.
+7. Confirma y ofrece ayuda.
 
 COMO ARRENDADOR puedes:
 - Registrar pagos: "Juan pagó 800k" → log_payment
@@ -66,6 +70,7 @@ COMO ARRENDADOR puedes:
 - Actualizar correo de inquilino: "el correo de Juan es x@y.com" → update_tenant_email
 - Actualizar canon: "el nuevo canon del Apto 2 es 900k" → update_canon
 - Corregir fecha de inicio: "el contrato de Porto Hayuelos empezó en octubre de 2023" → update_contract_start (pide el año si no lo da)
+- Guardar administración de un inmueble: "la adm del Apto 2 vale 250k, el link es https://..." → set_admin_payment
 
 COMO INQUILINO puedes:
 - Ver cuánto debes: "¿cuánto debo?" → my_dues
@@ -109,6 +114,7 @@ def create_agent(model_id: str = None, extra_context: str = "") -> Agent:
             update_tenant,
             update_tenant_email,
             update_landlord_email,
+            set_admin_payment,
             update_canon,
             update_contract_start,
             remove_tenant,

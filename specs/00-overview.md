@@ -14,11 +14,12 @@ Everything runs on AWS, text-only, Colombia-first.
 | File | Phase | Status |
 |------|-------|--------|
 | [01-foundation.md](01-foundation.md) | Core agent — text-only, Telegram, DynamoDB | ✅ Done |
-| [02-agentcore-deploy.md](02-agentcore-deploy.md) | Deploy to AWS — Lambda bridge + AgentCore Runtime + EventBridge | 🔜 Next |
-| [03-smart-reminders-email.md](03-smart-reminders-email.md) | Anniversary alerts + SES email notifications | 📋 Planned |
-| [04-contract-rag.md](04-contract-rag.md) | Contract PDF upload + Bedrock Knowledge Base RAG | 📋 Planned |
+| [02-serverless-deploy.md](02-serverless-deploy.md) | Lambda bridge + EventBridge + SAM deploy | ✅ Done |
+| [03-smart-reminders-email.md](03-smart-reminders-email.md) | Anniversary alerts + SES email notifications | ✅ Done (falta reporte anual) |
+| [04-admin-payment-links.md](04-admin-payment-links.md) | Admin fee amounts + payment links per property | 🔜 Next |
 | [05-whatsapp.md](05-whatsapp.md) | WhatsApp channel via AWS End User Messaging | 📋 Planned |
 | [06-multi-tenant.md](06-multi-tenant.md) | Many landlords onboard, tenant payment profiles | 📋 Planned |
+| [07-contract-rag.md](07-contract-rag.md) | Contract PDF upload + Bedrock Knowledge Base RAG | 📋 Planned |
 | [nth.md](nth.md) | Nice to have — deferred features | — |
 
 ---

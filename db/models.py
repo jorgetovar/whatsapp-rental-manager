@@ -20,6 +20,8 @@ class Property(BaseModel):
     city: str = ""
     canon: int
     adminFee: int = 0
+    adminPaymentUrl: str = ""
+    adminPaidThrough: str = ""
     status: str = "vacant"
 
 

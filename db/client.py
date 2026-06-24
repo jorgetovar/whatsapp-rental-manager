@@ -18,10 +18,9 @@ TABLE_NAMES = {
 
 def get_dynamodb():
     endpoint = os.environ.get("DYNAMODB_ENDPOINT") or None
-    profile = os.environ.get("AWS_PROFILE", "default-c1")
     session = boto3.Session(
-        profile_name=profile,
-        region_name=os.environ.get("AWS_REGION", "us-east-1"),
+        profile_name=os.environ.get("AWS_PROFILE"),
+        region_name=os.environ.get("AWS_REGION_NAME", "us-east-1"),
     )
     kwargs = {}
     if endpoint:

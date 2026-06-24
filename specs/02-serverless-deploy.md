@@ -1,86 +1,89 @@
-# Phase 2 — Serverless Deploy: Lambda + EventBridge (🔜 Next)
+# Phase 2 — Serverless Deploy: Lambda + EventBridge (✅ Done)
 
 Move from `python3 main.py` (local process) to always-on AWS serverless.
-No EC2. No AgentCore Runtime (added in Phase 5 when multi-tenant isolation at OS level is needed).
-Data isolation is already enforced at the tool layer — every query is scoped by `landlordId`.
+No EC2. No AgentCore Runtime (added in Phase 5 when multi-tenant isolation is needed).
+Data isolation is enforced at the tool layer — every query is scoped by `landlordId`.
 
 ---
 
 ## Why no AgentCore Runtime yet
 
-Data separation is already safe without it:
 - `landlordId` is resolved by the bridge from the verified phone number — never from model output
 - Every DynamoDB query is scoped to `landlordId`
 - Role guards on all tools block cross-role access at the code layer
 
 AgentCore Runtime adds OS-level microVM isolation per session — worth adding in Phase 5
-when many landlords run concurrently. For Phase 2 dogfooding, Lambda is sufficient.
+when many landlords run concurrently. Lambda is sufficient for dogfooding.
 
 ---
 
-## Target architecture
+## Why no session history
+
+Lambda is stateless. Persisting conversation history adds complexity and a sessions table with
+little benefit for this app — users are expected to be explicit in each message. Each invocation
+starts a fresh agent context.
+
+---
+
+## Architecture
 
 ```
-Telegram webhook → API Gateway → bridge/lambda_handler.py
-                                      ├── role resolution (DynamoDB)
-                                      ├── load session history (DynamoDB sessions table)
-                                      ├── Strands agent (runs inside Lambda)
-                                      └── save session history (DynamoDB)
+Telegram → API Gateway → bridge/lambda_handler.py
+                              ├── verify X-Telegram-Bot-Api-Secret-Token header
+                              ├── role resolution (DynamoDB)
+                              ├── Strands agent (Bedrock Claude)
+                              └── send reply via bot.send_message
 
 EventBridge Scheduler (America/Bogota)
-    ├── late-tenant-reminder  → reminders/late_tenant.py   (8:00am daily)
-    ├── late-landlord-alert   → reminders/late_landlord.py (8:05am daily)
-    └── monthly-summary       → reminders/monthly_summary.py (9:00am, 1st of month)
+    ├── late-tenant-reminder   → reminders/late_tenant.py    (8:00am daily)
+    ├── late-landlord-alert    → reminders/late_landlord.py  (8:05am daily)
+    └── monthly-summary        → reminders/monthly_summary.py (9:00am, 1st of month)
 ```
 
 ---
 
-## New files
+## Files added
 
 ```
-template.yaml                      SAM template — all Lambda + API GW + EventBridge
-bridge/lambda_handler.py           Telegram webhook Lambda handler
-reminders/late_tenant.py           EventBridge Lambda — tenant nudge
-reminders/late_landlord.py         EventBridge Lambda — landlord alert
-reminders/monthly_summary.py       EventBridge Lambda — monthly summary
-```
-
-## Modified files
-
-```
-bridge/telegram_adapter.py         Add webhook mode (env var DEPLOYMENT=lambda)
-setup_db.py                        Add rental_sessions table
+template.yaml                       SAM stack — API GW + Lambda + EventBridge
+samconfig.toml                      Deploy defaults (profile default-c1, us-east-1)
+bridge/lambda_handler.py            Telegram webhook Lambda handler (stateless)
+reminders/__init__.py               Makes reminders/ a Python package
+reminders/late_tenant.py            EventBridge Lambda — tenant nudge
+reminders/late_landlord.py          EventBridge Lambda — landlord alert
+reminders/monthly_summary.py        EventBridge Lambda — monthly summary
 ```
 
 ---
 
-## Session history (conversation memory across Lambda invocations)
+## AWS credentials pattern
 
-Lambda is stateless — agent conversation history must be persisted externally.
+boto3 sessions use `os.environ.get("AWS_PROFILE")` with no default:
+- **Locally:** `.env` sets `AWS_PROFILE=default-c1` → profile used
+- **Lambda:** `AWS_PROFILE` absent → boto3 uses the IAM execution role
 
-Table: `rental_sessions`
-- PK: `sessionId` (`{landlordId}:{telegramUserId}`)
-- `history`: serialized Strands message list (JSON)
-- TTL: 24 hours (auto-expired by DynamoDB)
-
-On each Lambda invocation:
-1. Load history from `rental_sessions`
-2. Pass to Strands agent
-3. Save updated history back
+Never set `AWS_PROFILE` as a Lambda environment variable.
 
 ---
 
 ## Deployment
 
 ```bash
-sam build
-sam deploy --profile default-c1 --region us-east-1 --guided  # first time
-sam deploy --profile default-c1 --region us-east-1           # subsequent
-```
+# Store bot token in Secrets Manager (one-time)
+aws secretsmanager create-secret --profile default-c1 --region us-east-1 \
+  --name miarriendobot/telegram \
+  --secret-string '{"token":"<BOT_TOKEN>","webhook_secret":"<RANDOM_STRING>"}'
 
-Register Telegram webhook (one-time after deploy):
-```bash
-curl "https://api.telegram.org/bot<TOKEN>/setWebhook?url=https://<api-gw-id>.execute-api.us-east-1.amazonaws.com/prod/telegram"
+# Build and deploy
+source .venv/bin/activate
+sam build && sam deploy   # samconfig.toml supplies profile + region
+
+# Register Telegram webhook (one-time after deploy)
+# Use the WebhookUrl from SAM outputs
+curl "https://api.telegram.org/bot<TOKEN>/setWebhook?url=<WebhookUrl>&secret_token=<webhook_secret>"
+
+# Hot-deploy code changes (~10s)
+sam sync --stack-name miarriendobot --profile default-c1 --region us-east-1 --watch
 ```
 
 ---
@@ -99,6 +102,6 @@ curl "https://api.telegram.org/bot<TOKEN>/setWebhook?url=https://<api-gw-id>.exe
 
 ## Security
 
-- Validate Telegram webhook signature on every request (`X-Telegram-Bot-Api-Secret-Token`)
-- Telegram bot token in AWS Secrets Manager (not env var)
+- Telegram webhook secret validated on every request (`X-Telegram-Bot-Api-Secret-Token` compared directly — not HMAC)
+- Bot token stored in AWS Secrets Manager, injected via `{{resolve:secretsmanager:...}}`
 - Lambda execution roles scoped to specific DynamoDB tables only

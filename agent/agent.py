@@ -1,6 +1,7 @@
 """Strands agent definition for the rental manager."""
 import os
 
+import boto3
 from strands import Agent
 from strands.models import BedrockModel
 
@@ -73,8 +74,12 @@ FORMATO DE RESPUESTA:
 
 
 def create_agent(model_id: str = None) -> Agent:
-    model_id = model_id or os.environ.get("BEDROCK_MODEL_ID", "us.anthropic.claude-sonnet-4-5")
-    model = BedrockModel(model_id=model_id)
+    model_id = model_id or os.environ.get("BEDROCK_MODEL_ID", "us.anthropic.claude-sonnet-4-6")
+    boto_session = boto3.Session(
+        profile_name=os.environ.get("AWS_PROFILE"),
+        region_name=os.environ.get("AWS_REGION_NAME", "us-east-1"),
+    )
+    model = BedrockModel(model_id=model_id, boto_session=boto_session)
     return Agent(
         model=model,
         system_prompt=SYSTEM_PROMPT,

@@ -29,12 +29,19 @@ def send_telegram_to_chat(chat_id: str, text: str) -> bool:
             "text": text,
             "parse_mode": "Markdown",
         }).encode()
+        import ssl
+        ctx = ssl.create_default_context()
+        try:
+            import certifi
+            ctx = ssl.create_default_context(cafile=certifi.where())
+        except ImportError:
+            pass
         req = urllib.request.Request(
             f"https://api.telegram.org/bot{token}/sendMessage",
             data=payload,
             headers={"Content-Type": "application/json"},
         )
-        urllib.request.urlopen(req, timeout=10)
+        urllib.request.urlopen(req, timeout=10, context=ctx)
         return True
     except Exception:
         logger.exception("Failed to send Telegram to chat %s", chat_id)

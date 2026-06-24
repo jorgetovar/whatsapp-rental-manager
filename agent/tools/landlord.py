@@ -344,6 +344,39 @@ def update_tenant(tenant_name: str, new_phone: str = "", new_name: str = "") -> 
 
 
 @tool
+def update_contract_start(property_alias: str, start_date: str) -> str:
+    """Actualiza la fecha de inicio de un contrato. start_date en formato YYYY-MM-DD. Úsalo cuando el contrato empezó antes de registrarlo en el sistema."""
+    err = _require_landlord()
+    if err:
+        return err
+    landlord_id = _landlord_id()
+
+    leases = _get_active_leases(landlord_id)
+    match = next(
+        (l for l in leases if _get_property_alias(l["propertyId"]).lower() == property_alias.lower()),
+        None,
+    )
+    if not match:
+        return f"No encontré un contrato activo para '{property_alias}'."
+
+    # Validate format
+    try:
+        from datetime import datetime
+        datetime.strptime(start_date, "%Y-%m-%d")
+    except ValueError:
+        return f"Formato de fecha inválido: '{start_date}'. Usa YYYY-MM-DD, por ejemplo 2024-10-01."
+
+    get_table("leases").update_item(
+        Key={"leaseId": match["leaseId"]},
+        UpdateExpression="SET startDate = :d",
+        ExpressionAttributeValues={":d": start_date},
+    )
+
+    alias = _get_property_alias(match["propertyId"])
+    return f"✅ Fecha de inicio actualizada para *{alias}*: {start_date}"
+
+
+@tool
 def update_canon(property_alias: str, new_canon: int) -> str:
     """Actualiza el canon mensual de un inmueble y notifica al inquilino. property_alias es el nombre corto del inmueble. new_canon es el nuevo valor en pesos COP."""
     err = _require_landlord()

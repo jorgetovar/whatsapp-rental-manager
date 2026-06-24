@@ -12,6 +12,7 @@ from agent.tools.landlord import (
     monthly_summary,
     remove_tenant,
     update_canon,
+    update_contract_start,
     update_tenant,
     who_owes,
 )
@@ -58,6 +59,7 @@ COMO ARRENDADOR puedes:
 - Agregar inmueble: add_property
 - Agregar inquilino: add_tenant_lease (teléfono y correo son opcionales)
 - Actualizar canon: "el nuevo canon del Apto 2 es 900k" → update_canon
+- Corregir fecha de inicio: "el contrato de Porto Hayuelos empezó en octubre de 2023" → update_contract_start (pide el año si no lo da)
 
 COMO INQUILINO puedes:
 - Ver cuánto debes: "¿cuánto debo?" → my_dues
@@ -99,6 +101,7 @@ def create_agent(model_id: str = None, extra_context: str = "") -> Agent:
             log_expense,
             update_tenant,
             update_canon,
+            update_contract_start,
             remove_tenant,
             my_dues,
             my_payment_history,

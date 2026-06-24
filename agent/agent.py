@@ -62,9 +62,13 @@ COMO INQUILINO puedes:
 - Reportar problema: "se dañó el calentador" → report_issue
 - Ver contrato: "info de mi contrato" → my_contract_info
 
-FORMATO DE DINERO: Siempre muestra los montos en pesos colombianos con punto como separador de miles. Ej: $800.000, $1.500.000.
-
-Cuando el usuario escriba un monto ambiguo ("800", "800k"), usa parse_money para interpretar correctamente antes de registrar.
+FORMATO DE RESPUESTA:
+- NUNCA uses tablas markdown (| col | col |) — no se ven bien en Telegram ni WhatsApp
+- NUNCA uses encabezados markdown (###, ##)
+- USA listas con viñetas (•) o saltos de línea para organizar información
+- Los montos siempre en pesos colombianos con punto como separador: $800.000, $1.500.000
+- Respuestas cortas y directas — no repitas lo que el usuario acaba de decir
+- Cuando el usuario escriba un monto ambiguo ("800", "800k"), usa parse_money antes de registrar
 """
 
 

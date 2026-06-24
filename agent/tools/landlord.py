@@ -208,16 +208,20 @@ def list_properties() -> str:
     if not items:
         return "No tienes inmuebles registrados. Usa add_property para agregar uno."
 
+    # Use active leases as source of truth — don't rely on property.status field
+    all_leases = _get_active_leases(landlord_id)
+    lease_by_property = {l["propertyId"]: l for l in all_leases}
+
     lines = ["🏠 Tus inmuebles:"]
     for prop in items:
-        status_icon = "🔴" if prop.get("status") == "vacant" else "🟢"
-        line = f"{status_icon} *{prop['alias']}* — Canon: {_fmt_amount(int(prop.get('canon', 0)))}"
-        if prop.get("status") == "rented":
-            leases = _get_active_leases(landlord_id)
-            tenant_lease = next((l for l in leases if l.get("propertyId") == prop["propertyId"]), None)
-            if tenant_lease:
-                name = _get_tenant_name(landlord_id, tenant_lease["tenantPhone"])
-                line += f" — Inquilino: {name}"
+        tenant_lease = lease_by_property.get(prop["propertyId"])
+        if tenant_lease:
+            phone = tenant_lease.get("tenantPhone", "")
+            name = _get_tenant_name(landlord_id, phone) if phone else "Sin número"
+            due_day = tenant_lease.get("dueDay", "—")
+            line = f"🟢 *{prop['alias']}* — Canon: {_fmt_amount(int(prop.get('canon', 0)))} — Inquilino: {name} (día {due_day})"
+        else:
+            line = f"🔴 *{prop['alias']}* — Canon: {_fmt_amount(int(prop.get('canon', 0)))} — Vacío"
         lines.append(line)
 
     return "\n".join(lines)

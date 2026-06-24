@@ -152,9 +152,24 @@ def add_tenant_lease(
     tenant_phone: str = "",
     start_date: str = "",
 ) -> str:
-    """Asocia un inquilino a un inmueble y crea el contrato. tenant_phone es opcional — si el inquilino no quiere ser contactado o no se tienen sus datos, se omite y el arrendador lleva el registro como ledger privado."""
+    """Asocia un inquilino a un inmueble y crea el contrato. property_id puede ser el alias del inmueble (ej: 'Apto 2') o su ID interno. tenant_phone es opcional."""
     landlord_id = _landlord_id()
     start = start_date or datetime.now(timezone.utc).strftime("%Y-%m-%d")
+
+    # Resolve alias to UUID if the model passed the display name instead of the ID
+    from boto3.dynamodb.conditions import Key as DKey
+    props_resp = get_table("properties").query(
+        IndexName="landlordId-index",
+        KeyConditionExpression=DKey("landlordId").eq(landlord_id),
+    )
+    matched = next(
+        (p for p in props_resp.get("Items", [])
+         if p.get("alias", "").lower() == property_id.lower() or p.get("propertyId") == property_id),
+        None,
+    )
+    if not matched:
+        return f"No encontré el inmueble '{property_id}'. Verifica el nombre con 'mis inmuebles'."
+    property_id = matched["propertyId"]
 
     # Use a placeholder phone if not provided so the lease can still be created
     tenant_phone_e164 = parse_phone(tenant_phone) if tenant_phone.strip() else ""

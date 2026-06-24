@@ -112,11 +112,14 @@ def notify_tenant(landlord_id: str, tenant_phone: str, text: str, subject: str =
 
 
 def _to_html(text: str) -> str:
-    lines = text.replace("*", "<b>", 1)
+    import html
     paragraphs = []
     for line in text.split("\n"):
-        clean = line.replace("*", "").strip()
-        paragraphs.append(f"<p>{clean}</p>" if clean else "<br>")
+        # Escape first, then convert *bold* markers to <b> tags
+        escaped = html.escape(line.strip())
+        import re
+        escaped = re.sub(r"\*([^*]+)\*", r"<b>\1</b>", escaped)
+        paragraphs.append(f"<p>{escaped}</p>" if escaped else "<br>")
     body = "\n".join(paragraphs)
     return (
         "<html><body style='font-family:Arial,sans-serif;max-width:600px;"

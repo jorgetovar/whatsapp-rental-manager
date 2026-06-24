@@ -209,7 +209,7 @@ def monthly_summary(period: str = "") -> str:
 
 @tool
 def list_properties() -> str:
-    """Lista todos los inmuebles con su estado, canon y nombre del inquilino si está ocupado."""
+    """Lista todos los inmuebles con su estado, canon, nombre del inquilino y fecha de inicio del contrato si está ocupado."""
     err = _require_landlord()
     if err:
         return err
@@ -234,7 +234,8 @@ def list_properties() -> str:
             phone = tenant_lease.get("tenantPhone", "")
             name = _get_tenant_name(landlord_id, phone) if phone else "Sin número"
             due_day = tenant_lease.get("dueDay", "—")
-            line = f"🟢 *{prop['alias']}* — Canon: {_fmt_amount(int(prop.get('canon', 0)))} — Inquilino: {name} (día {due_day})"
+            start_date = tenant_lease.get("startDate", "—")
+            line = f"🟢 *{prop['alias']}* — Canon: {_fmt_amount(int(prop.get('canon', 0)))} — Inquilino: {name} (día {due_day}, inicio {start_date})"
         else:
             line = f"🔴 *{prop['alias']}* — Canon: {_fmt_amount(int(prop.get('canon', 0)))} — Vacío"
         lines.append(line)

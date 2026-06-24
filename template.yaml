@@ -1,0 +1,130 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Transform: AWS::Serverless-2016-10-31
+Description: MiArriendoBot — serverless rental manager
+
+Globals:
+  Function:
+    Runtime: python3.12
+    Timeout: 60
+    MemorySize: 512
+    Environment:
+      Variables:
+        AWS_PROFILE: default-c1
+        AWS_REGION_NAME: us-east-1
+        BEDROCK_MODEL_ID: us.anthropic.claude-sonnet-4-6
+        LOG_LEVEL: INFO
+        TELEGRAM_BOT_TOKEN: !Sub '{{resolve:secretsmanager:miarriendobot/telegram:SecretString:token}}'
+        TELEGRAM_WEBHOOK_SECRET: !Sub '{{resolve:secretsmanager:miarriendobot/telegram:SecretString:webhook_secret}}'
+
+Resources:
+
+  # ── Telegram webhook handler ──────────────────────────────────────────────
+  TelegramWebhookFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      FunctionName: miarriendobot-webhook
+      Handler: bridge.lambda_handler.lambda_handler
+      CodeUri: .
+      Policies:
+        - DynamoDBCrudPolicy:
+            TableName: rental_landlords
+        - DynamoDBCrudPolicy:
+            TableName: rental_properties
+        - DynamoDBCrudPolicy:
+            TableName: rental_tenants
+        - DynamoDBCrudPolicy:
+            TableName: rental_leases
+        - DynamoDBCrudPolicy:
+            TableName: rental_payments
+        - DynamoDBCrudPolicy:
+            TableName: rental_issues
+        - DynamoDBCrudPolicy:
+            TableName: rental_consent_records
+        - Statement:
+            Effect: Allow
+            Action:
+              - bedrock:InvokeModel
+              - bedrock:InvokeModelWithResponseStream
+            Resource: '*'
+      Events:
+        TelegramWebhook:
+          Type: Api
+          Properties:
+            Path: /telegram
+            Method: post
+
+  # ── Reminder: late tenant nudge ───────────────────────────────────────────
+  LateTenantReminderFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      FunctionName: miarriendobot-late-tenant
+      Handler: reminders.late_tenant.lambda_handler
+      CodeUri: .
+      Policies:
+        - DynamoDBReadPolicy:
+            TableName: rental_landlords
+        - DynamoDBReadPolicy:
+            TableName: rental_leases
+        - DynamoDBReadPolicy:
+            TableName: rental_payments
+        - DynamoDBReadPolicy:
+            TableName: rental_properties
+        - DynamoDBReadPolicy:
+            TableName: rental_tenants
+      Events:
+        Schedule:
+          Type: ScheduleV2
+          Properties:
+            ScheduleExpression: 'cron(0 13 * * ? *)'  # 8:00am America/Bogota
+            ScheduleExpressionTimezone: America/Bogota
+
+  # ── Reminder: late landlord alert ─────────────────────────────────────────
+  LateLandlordAlertFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      FunctionName: miarriendobot-late-landlord
+      Handler: reminders.late_landlord.lambda_handler
+      CodeUri: .
+      Policies:
+        - DynamoDBReadPolicy:
+            TableName: rental_landlords
+        - DynamoDBReadPolicy:
+            TableName: rental_leases
+        - DynamoDBReadPolicy:
+            TableName: rental_payments
+        - DynamoDBReadPolicy:
+            TableName: rental_properties
+        - DynamoDBReadPolicy:
+            TableName: rental_tenants
+      Events:
+        Schedule:
+          Type: ScheduleV2
+          Properties:
+            ScheduleExpression: 'cron(5 13 * * ? *)'  # 8:05am America/Bogota
+            ScheduleExpressionTimezone: America/Bogota
+
+  # ── Reminder: monthly summary ─────────────────────────────────────────────
+  MonthlySummaryFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      FunctionName: miarriendobot-monthly-summary
+      Handler: reminders.monthly_summary.lambda_handler
+      CodeUri: .
+      Policies:
+        - DynamoDBReadPolicy:
+            TableName: rental_landlords
+        - DynamoDBReadPolicy:
+            TableName: rental_leases
+        - DynamoDBReadPolicy:
+            TableName: rental_payments
+      Events:
+        Schedule:
+          Type: ScheduleV2
+          Properties:
+            ScheduleExpression: 'cron(0 14 1 * ? *)'  # 9:00am America/Bogota, 1st of month
+            ScheduleExpressionTimezone: America/Bogota
+
+Outputs:
+  WebhookUrl:
+    Description: Telegram webhook URL — register with setWebhook after deploy
+    Value: !Sub 'https://${ServerlessRestApi}.execute-api.${AWS::Region}.amazonaws.com/Prod/telegram'

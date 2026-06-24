@@ -150,9 +150,10 @@ def add_tenant_lease(
     canon: int,
     due_day: int,
     tenant_phone: str = "",
+    tenant_email: str = "",
     start_date: str = "",
 ) -> str:
-    """Asocia un inquilino a un inmueble y crea el contrato. property_id puede ser el alias del inmueble (ej: 'Apto 2') o su ID interno. tenant_phone es opcional."""
+    """Asocia un inquilino a un inmueble y crea el contrato. property_id puede ser el alias del inmueble (ej: 'Apto 2') o su ID interno. tenant_phone y tenant_email son opcionales."""
     landlord_id = _landlord_id()
     start = start_date or datetime.now(timezone.utc).strftime("%Y-%m-%d")
 
@@ -179,6 +180,7 @@ def add_tenant_lease(
             landlordId=landlord_id,
             tenantPhone=tenant_phone_e164,
             name=tenant_name,
+            email=tenant_email.strip(),
         )
         get_table("tenants").put_item(Item=tenant.model_dump())
 

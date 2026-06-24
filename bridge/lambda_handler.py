@@ -1,5 +1,4 @@
 """Telegram webhook Lambda handler — replaces polling for production."""
-import hashlib
 import hmac
 import json
 import logging
@@ -25,9 +24,28 @@ def _get_bot() -> Bot:
     return _bot
 
 
-def _verify_signature(body: str, secret: str, header: str) -> bool:
-    expected = hmac.new(secret.encode(), body.encode(), hashlib.sha256).hexdigest()
-    return hmac.compare_digest(expected, header or "")
+def _verify_signature(secret: str, header: str) -> bool:
+    return hmac.compare_digest(secret, header or "")
+
+
+def _store_chat_id(caller: dict, chat_id: int):
+    from db.client import get_table
+    chat_id_str = str(chat_id)
+    try:
+        if caller.get("role") == "landlord":
+            get_table("landlords").update_item(
+                Key={"landlordId": caller["landlordId"]},
+                UpdateExpression="SET telegramChatId = :c",
+                ExpressionAttributeValues={":c": chat_id_str},
+            )
+        elif caller.get("role") == "renter" and caller.get("tenantPhone"):
+            get_table("tenants").update_item(
+                Key={"landlordId": caller["landlordId"], "tenantPhone": caller["tenantPhone"]},
+                UpdateExpression="SET telegramChatId = :c",
+                ExpressionAttributeValues={":c": chat_id_str},
+            )
+    except Exception:
+        logger.exception("Failed to store chatId for %s", caller.get("landlordId"))
 
 
 def lambda_handler(event: dict, context) -> dict:
@@ -35,7 +53,7 @@ def lambda_handler(event: dict, context) -> dict:
     secret = os.environ.get("TELEGRAM_WEBHOOK_SECRET", "")
     if secret:
         header = (event.get("headers") or {}).get("X-Telegram-Bot-Api-Secret-Token", "")
-        if not _verify_signature(event.get("body", ""), secret, header):
+        if not _verify_signature(secret, header):
             logger.warning("Invalid webhook signature")
             return {"statusCode": 403, "body": "Forbidden"}
 
@@ -59,6 +77,7 @@ def lambda_handler(event: dict, context) -> dict:
 
     CURRENT_CONTEXT.clear()
     CURRENT_CONTEXT.update(caller.model_dump())
+    _store_chat_id(caller.model_dump(), update.effective_chat.id)
 
     try:
         response = create_agent()(text)

@@ -9,12 +9,12 @@ Globals:
     MemorySize: 512
     Environment:
       Variables:
-        AWS_PROFILE: default-c1
         AWS_REGION_NAME: us-east-1
         BEDROCK_MODEL_ID: us.anthropic.claude-sonnet-4-6
         LOG_LEVEL: INFO
         TELEGRAM_BOT_TOKEN: !Sub '{{resolve:secretsmanager:miarriendobot/telegram:SecretString:token}}'
         TELEGRAM_WEBHOOK_SECRET: !Sub '{{resolve:secretsmanager:miarriendobot/telegram:SecretString:webhook_secret}}'
+        SES_FROM_EMAIL: !Sub '{{resolve:secretsmanager:miarriendobot/telegram:SecretString:ses_from_email}}'
 
 Resources:
 
@@ -53,6 +53,17 @@ Resources:
             Path: /telegram
             Method: post
 
+  # ── Shared SES policy ────────────────────────────────────────────────────
+  SesPolicy:
+    Type: AWS::IAM::ManagedPolicy
+    Properties:
+      PolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Action: ses:SendEmail
+            Resource: '*'
+
   # ── Reminder: late tenant nudge ───────────────────────────────────────────
   LateTenantReminderFunction:
     Type: AWS::Serverless::Function
@@ -71,6 +82,7 @@ Resources:
             TableName: rental_properties
         - DynamoDBReadPolicy:
             TableName: rental_tenants
+        - !Ref SesPolicy
       Events:
         Schedule:
           Type: ScheduleV2
@@ -96,6 +108,7 @@ Resources:
             TableName: rental_properties
         - DynamoDBReadPolicy:
             TableName: rental_tenants
+        - !Ref SesPolicy
       Events:
         Schedule:
           Type: ScheduleV2
@@ -117,11 +130,36 @@ Resources:
             TableName: rental_leases
         - DynamoDBReadPolicy:
             TableName: rental_payments
+        - !Ref SesPolicy
       Events:
         Schedule:
           Type: ScheduleV2
           Properties:
             ScheduleExpression: 'cron(0 14 1 * ? *)'  # 9:00am America/Bogota, 1st of month
+            ScheduleExpressionTimezone: America/Bogota
+
+  # ── Reminder: contract anniversary ───────────────────────────────────────
+  AnniversaryCheckFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      FunctionName: miarriendobot-anniversary
+      Handler: reminders.anniversary_check.lambda_handler
+      CodeUri: .
+      Policies:
+        - DynamoDBReadPolicy:
+            TableName: rental_landlords
+        - DynamoDBReadPolicy:
+            TableName: rental_leases
+        - DynamoDBReadPolicy:
+            TableName: rental_properties
+        - DynamoDBReadPolicy:
+            TableName: rental_tenants
+        - !Ref SesPolicy
+      Events:
+        Schedule:
+          Type: ScheduleV2
+          Properties:
+            ScheduleExpression: 'cron(10 14 * * ? *)'  # 9:10am America/Bogota
             ScheduleExpressionTimezone: America/Bogota
 
 Outputs:

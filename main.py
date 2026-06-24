@@ -14,11 +14,8 @@ logger = logging.getLogger(__name__)
 
 
 def main():
-    from agent.reminders import register_jobs, set_send_fn
-    from bridge.telegram_adapter import build_app, send_message_to_phone
-
-    # Wire reminder notifications to Telegram
-    set_send_fn(send_message_to_phone)
+    from agent.reminders import register_jobs
+    from bridge.telegram_adapter import build_app
 
     # Start background scheduler for reminders
     scheduler = BackgroundScheduler(timezone="America/Bogota")

@@ -344,6 +344,58 @@ def update_tenant(tenant_name: str, new_phone: str = "", new_name: str = "") -> 
 
 
 @tool
+def update_canon(property_alias: str, new_canon: int) -> str:
+    """Actualiza el canon mensual de un inmueble y notifica al inquilino. property_alias es el nombre corto del inmueble. new_canon es el nuevo valor en pesos COP."""
+    err = _require_landlord()
+    if err:
+        return err
+    landlord_id = _landlord_id()
+
+    leases = _get_active_leases(landlord_id)
+    match = next(
+        (l for l in leases if _get_property_alias(l["propertyId"]).lower() == property_alias.lower()),
+        None,
+    )
+    if not match:
+        return f"No encontré un contrato activo para '{property_alias}'."
+
+    old_canon = int(match.get("canon", 0))
+    alias = _get_property_alias(match["propertyId"])
+
+    get_table("leases").update_item(
+        Key={"leaseId": match["leaseId"]},
+        UpdateExpression="SET canon = :c, canonUpdatedAt = :t",
+        ExpressionAttributeValues={":c": new_canon, ":t": _now_str()},
+    )
+    get_table("properties").update_item(
+        Key={"propertyId": match["propertyId"]},
+        UpdateExpression="SET canon = :c",
+        ExpressionAttributeValues={":c": new_canon},
+    )
+
+    tenant_phone = match.get("tenantPhone", "")
+    if tenant_phone:
+        from agent.notifications import notify_tenant
+        tenant_name = _get_tenant_name(landlord_id, tenant_phone)
+        notify_tenant(
+            landlord_id, tenant_phone,
+            (
+                f"Hola {tenant_name} 👋 Tu arrendador actualizó el canon del *{alias}* "
+                f"de {_fmt_amount(old_canon)} a {_fmt_amount(new_canon)}.\n"
+                "El nuevo valor aplica a partir del próximo mes."
+            ),
+            subject=f"Actualización de canon — {alias}",
+        )
+
+    return (
+        f"✅ Canon actualizado — *{alias}*\n"
+        f"• Anterior: {_fmt_amount(old_canon)}\n"
+        f"• Nuevo: {_fmt_amount(new_canon)}\n"
+        + ("• Inquilino notificado." if tenant_phone else "• Inquilino sin número — no se envió notificación.")
+    )
+
+
+@tool
 def remove_tenant(tenant_name: str, confirm: bool = False) -> str:
     """Elimina un inquilino y su contrato activo. confirm debe ser True para ejecutar el borrado. Úsalo cuando hay un error de registro o el contrato terminó."""
     err = _require_landlord()

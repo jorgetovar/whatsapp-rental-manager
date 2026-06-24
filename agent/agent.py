@@ -11,6 +11,7 @@ from agent.tools.landlord import (
     log_payment,
     monthly_summary,
     remove_tenant,
+    update_canon,
     update_tenant,
     who_owes,
 )
@@ -55,7 +56,8 @@ COMO ARRENDADOR puedes:
 - Ver inmuebles: "mis inmuebles" → list_properties
 - Registrar gasto: "gasté 200k en reparación del Apto 2" → log_expense
 - Agregar inmueble: add_property
-- Agregar inquilino: add_tenant_lease (el número de celular es opcional — si el inquilino no quiere ser contactado, se registra solo el nombre)
+- Agregar inquilino: add_tenant_lease (teléfono y correo son opcionales)
+- Actualizar canon: "el nuevo canon del Apto 2 es 900k" → update_canon
 
 COMO INQUILINO puedes:
 - Ver cuánto debes: "¿cuánto debo?" → my_dues
@@ -96,6 +98,7 @@ def create_agent(model_id: str = None) -> Agent:
             list_properties,
             log_expense,
             update_tenant,
+            update_canon,
             remove_tenant,
             my_dues,
             my_payment_history,

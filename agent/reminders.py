@@ -1,9 +1,10 @@
-"""Scheduled reminders: late-payment nudges and monthly summary."""
+"""Scheduled reminders: late-payment nudges, monthly summary, contract anniversaries."""
 import logging
 from datetime import datetime, timedelta, timezone
 
 from boto3.dynamodb.conditions import Key
 
+from agent.notifications import date_es, notify_landlord, notify_tenant
 from db.client import get_table
 
 logger = logging.getLogger(__name__)
@@ -49,39 +50,12 @@ def _get_property_alias(property_id: str) -> str:
 
 
 def _due_date_this_month(due_day: int) -> datetime:
-    """Return the due date for the current month, clamped to last day if needed."""
     today = datetime.now(timezone.utc)
     try:
         return today.replace(day=due_day)
     except ValueError:
-        # due_day > days in month (e.g. day 31 in April)
         next_month = today.replace(day=1) + timedelta(days=32)
         return next_month.replace(day=1) - timedelta(days=1)
-
-
-# ---------------------------------------------------------------------------
-# Notification dispatch — swappable for WhatsApp later
-# ---------------------------------------------------------------------------
-
-_send_message_fn = None
-
-
-def set_send_fn(fn):
-    """Register the async send function: fn(phone: str, text: str) -> None."""
-    global _send_message_fn
-    _send_message_fn = fn
-
-
-def _send(phone: str, text: str):
-    if _send_message_fn is None:
-        logger.info("REMINDER → %s:\n%s", phone, text)
-        return
-    import asyncio
-    try:
-        loop = asyncio.get_event_loop()
-        loop.create_task(_send_message_fn(phone, text))
-    except RuntimeError:
-        logger.warning("No running event loop for reminder to %s", phone)
 
 
 # ---------------------------------------------------------------------------
@@ -89,15 +63,11 @@ def _send(phone: str, text: str):
 # ---------------------------------------------------------------------------
 
 def job_late_tenant_reminder(force: bool = False):
-    """
-    Runs daily: 5 days after dueDay, if still unpaid, send a friendly nudge to the tenant.
-    force=True skips the date check (for manual testing).
-    """
+    """5 days after dueDay, if unpaid, send a friendly nudge to the tenant."""
     today = datetime.now(timezone.utc)
     period = _current_period()
-    leases = _get_all_active_leases()
 
-    for lease in leases:
+    for lease in _get_all_active_leases():
         due_day = int(lease.get("dueDay", 0))
         reminder_date = _due_date_this_month(due_day) + timedelta(days=GRACE_DAYS)
 
@@ -112,10 +82,9 @@ def job_late_tenant_reminder(force: bool = False):
 
         canon = int(lease.get("canon", 0))
         alias = _get_property_alias(lease["propertyId"])
-        landlord = get_table("landlords").get_item(
+        landlord_name = get_table("landlords").get_item(
             Key={"landlordId": lease["landlordId"]}
-        ).get("Item", {})
-        landlord_name = landlord.get("name", "tu arrendador")
+        ).get("Item", {}).get("name", "tu arrendador")
 
         msg = (
             f"Hola 👋 Te escribe el asistente de *{landlord_name}*.\n\n"
@@ -124,20 +93,16 @@ def job_late_tenant_reminder(force: bool = False):
             "Si ya lo hiciste, cuéntanos el método (Nequi, Daviplata, transferencia) "
             "para que tu arrendador lo confirme. Si no, ¡recuerda hacerlo pronto! 😊"
         )
-        _send(tenant_phone, msg)
+        notify_tenant(lease["landlordId"], tenant_phone, msg)
         logger.info("Late tenant reminder sent to %s", tenant_phone)
 
 
 def job_late_landlord_alert(force: bool = False):
-    """
-    Runs daily: 5 days after dueDay, if still unpaid, alert the landlord.
-    force=True skips the date check (for manual testing).
-    """
+    """5 days after dueDay, if unpaid, alert the landlord."""
     today = datetime.now(timezone.utc)
     period = _current_period()
-    leases = _get_all_active_leases()
 
-    for lease in leases:
+    for lease in _get_all_active_leases():
         due_day = int(lease.get("dueDay", 0))
         reminder_date = _due_date_this_month(due_day) + timedelta(days=GRACE_DAYS)
 
@@ -151,23 +116,19 @@ def job_late_landlord_alert(force: bool = False):
         tenant_name = _get_tenant_name(landlord_id, tenant_phone) if tenant_phone else "Inquilino sin número"
         alias = _get_property_alias(lease["propertyId"])
         canon = int(lease.get("canon", 0))
+        period_label = period
 
         msg = (
             f"💸 *{tenant_name}* ({alias}) lleva {GRACE_DAYS} días sin pagar.\n\n"
-            f"Canon: {_fmt_amount(canon)} — período {period}\n"
+            f"Canon: {_fmt_amount(canon)} — período {period_label}\n"
             "Ya le enviamos un recordatorio. Puedes escribir 'quién debe' para ver el resumen completo."
         )
-        _send(landlord_id, msg)
-        logger.info("Late landlord alert sent to %s for lease %s", landlord_id, lease["leaseId"])
+        notify_landlord(landlord_id, msg)
+        logger.info("Late landlord alert sent for lease %s", lease["leaseId"])
 
 
 def job_monthly_summary(force: bool = False):
-    """
-    Runs on the 1st of each month: send a summary of the previous month to each landlord.
-    force=True skips the date check (for manual testing).
-    """
-    from boto3.dynamodb.conditions import Key as DKey
-
+    """1st of each month: send a summary of the previous month to each landlord."""
     today = datetime.now(timezone.utc)
     if not force and today.day != 1:
         return
@@ -185,16 +146,13 @@ def job_monthly_summary(force: bool = False):
     }
     month_label = month_names[month]
 
-    resp = get_table("landlords").scan()
-    landlords = resp.get("Items", [])
-
-    for landlord in landlords:
+    for landlord in get_table("landlords").scan().get("Items", []):
         landlord_id = landlord["landlordId"]
         landlord_name = landlord.get("name", "")
 
         leases_resp = get_table("leases").query(
             IndexName="landlordId-index",
-            KeyConditionExpression=DKey("landlordId").eq(landlord_id),
+            KeyConditionExpression=Key("landlordId").eq(landlord_id),
         )
         active_leases = [l for l in leases_resp.get("Items", []) if l.get("status") == "active"]
         if not active_leases:
@@ -209,7 +167,10 @@ def job_monthly_summary(force: bool = False):
         greeting = f"Hola {landlord_name} 👋\n\n" if landlord_name else "Hola 👋\n\n"
 
         if pending == 0:
-            summary = f"¡Cerraste {month_label} al 100%! 🎉 Todos tus inquilinos pagaron a tiempo.\nTotal recaudado: {_fmt_amount(collected)}"
+            summary = (
+                f"¡Cerraste {month_label} al 100%! 🎉 Todos tus inquilinos pagaron a tiempo.\n"
+                f"Total recaudado: {_fmt_amount(collected)}"
+            )
         else:
             summary = (
                 f"Así cerró {month_label}:\n"
@@ -218,15 +179,90 @@ def job_monthly_summary(force: bool = False):
                 "Escribe 'quién debe' si quieres ver el detalle."
             )
 
-        _send(landlord_id, greeting + summary)
+        msg = greeting + summary
+        notify_landlord(
+            landlord_id, msg,
+            subject=f"Resumen de arriendos — {month_label} {year}",
+        )
         logger.info("Monthly summary sent to landlord %s", landlord_id)
 
 
+def job_anniversary_check(force: bool = False):
+    """
+    Daily: warn landlord 30 days before contract anniversary, and again on the day.
+    Colombian law (Ley 820) requires canon adjustments per IPC at each annual renewal.
+    """
+    today = datetime.now(timezone.utc).date()
+
+    for lease in _get_all_active_leases():
+        start_str = lease.get("startDate", "")
+        if not start_str:
+            continue
+        try:
+            start = datetime.strptime(start_str, "%Y-%m-%d").date()
+        except ValueError:
+            continue
+
+        # Skip leases less than 1 year old — no anniversary yet
+        if (today - start).days < 300:
+            continue
+
+        # Find next anniversary
+        try:
+            anniversary = start.replace(year=today.year)
+        except ValueError:
+            anniversary = start.replace(year=today.year, day=28)
+        if anniversary < today:
+            try:
+                anniversary = start.replace(year=today.year + 1)
+            except ValueError:
+                anniversary = start.replace(year=today.year + 1, day=28)
+
+        days_until = (anniversary - today).days
+        if not force and days_until not in (30, 0):
+            continue
+
+        landlord_id = lease["landlordId"]
+        alias = _get_property_alias(lease["propertyId"])
+        canon = _fmt_amount(int(lease.get("canon", 0)))
+        tenant_phone = lease.get("tenantPhone", "")
+        tenant_name = _get_tenant_name(landlord_id, tenant_phone) if tenant_phone else "Tu inquilino"
+        anniversary_str = date_es(anniversary)
+
+        if force or days_until == 30:
+            msg = (
+                f"📅 *Renovación próxima — {alias}*\n\n"
+                f"El contrato de *{tenant_name}* cumple un año el {anniversary_str}.\n"
+                f"Canon actual: {canon}.\n\n"
+                f"Según la Ley 820, puedes ajustarlo según el IPC vigente.\n"
+                f"Escribe 'actualizar canon de {alias}' cuando decidas el nuevo valor."
+            )
+            notify_landlord(
+                landlord_id, msg,
+                subject=f"Renovación contrato {alias} en 30 días — {anniversary_str}",
+            )
+        elif days_until == 0:
+            msg = (
+                f"🎂 *Aniversario de contrato — {alias}*\n\n"
+                f"¡Hoy se cumple un año del contrato de *{tenant_name}*!\n"
+                f"Canon actual: {canon}.\n\n"
+                f"¿Vas a actualizar el valor? Si es así, escribe el nuevo canon."
+            )
+            notify_landlord(
+                landlord_id, msg,
+                subject=f"Aniversario contrato {alias} — actualiza el canon hoy",
+            )
+
+        logger.info("Anniversary alert sent to landlord %s for lease %s (days_until=%d)",
+                    landlord_id, lease["leaseId"], days_until)
+
+
 def register_jobs(scheduler):
-    """Register all reminder jobs with an APScheduler instance."""
+    """Register all reminder jobs with an APScheduler instance (local dev)."""
     from apscheduler.triggers.cron import CronTrigger
 
     scheduler.add_job(job_late_tenant_reminder, CronTrigger(hour=8, minute=0), id="late_tenant")
     scheduler.add_job(job_late_landlord_alert, CronTrigger(hour=8, minute=5), id="late_landlord")
     scheduler.add_job(job_monthly_summary, CronTrigger(day=1, hour=9, minute=0), id="monthly_summary")
+    scheduler.add_job(job_anniversary_check, CronTrigger(hour=9, minute=10), id="anniversary_check")
     logger.info("Reminder jobs registered.")

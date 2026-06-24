@@ -9,6 +9,7 @@ class Landlord(BaseModel):
     taxId: str = ""
     tier: str = "pooled"
     createdAt: str
+    telegramChatId: str = ""
 
 
 class Property(BaseModel):
@@ -27,6 +28,8 @@ class Tenant(BaseModel):
     tenantPhone: str
     name: str
     docId: str = ""
+    email: str = ""
+    telegramChatId: str = ""
 
 
 class Lease(BaseModel):

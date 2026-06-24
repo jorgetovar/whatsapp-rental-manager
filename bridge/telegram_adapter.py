@@ -33,13 +33,14 @@ def load_dev_phone_map() -> dict:
     return {}
 
 
-def get_phone_for_user(user_id: int) -> str:
+def get_phone_for_user(user_id: int) -> str | None:
     """
     Dev mode: look up phone from dev_phone_map.json.
     Prod (WhatsApp): bridge receives the carrier-verified number from EUM.
+    Returns None if the user is not registered in the dev map.
     """
     phone_map = load_dev_phone_map()
-    return phone_map.get(str(user_id), f"+00{user_id}")
+    return phone_map.get(str(user_id))
 
 
 def pick_context(contexts, message_text: str):
@@ -72,6 +73,15 @@ async def handle_message(update: Update, context: ContextTypes.DEFAULT_TYPE) -> 
     text = update.message.text or ""
 
     phone = get_phone_for_user(user_id)
+    if phone is None:
+        logger.warning("Unregistered Telegram user_id=%s attempted to use the bot", user_id)
+        await update.message.reply_text(
+            f"Lo siento, tu número no está registrado para usar este bot. "
+            f"Comparte tu ID de Telegram con el administrador para que te agregue: `{user_id}` 🔒",
+            parse_mode="Markdown"
+        )
+        return
+
     contexts = resolve_caller_sync(phone)
     caller = pick_context(contexts, text)
 

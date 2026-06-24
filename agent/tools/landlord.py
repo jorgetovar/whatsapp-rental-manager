@@ -446,6 +446,56 @@ def update_canon(property_alias: str, new_canon: int) -> str:
 
 
 @tool
+def update_tenant_email(tenant_name: str, email: str) -> str:
+    """Actualiza el correo electrónico de un inquilino para recibir recordatorios por email. tenant_name es el nombre actual del inquilino. email es el nuevo correo."""
+    err = _require_landlord()
+    if err:
+        return err
+    landlord_id = _landlord_id()
+
+    leases = _get_active_leases(landlord_id)
+    match = None
+    for lease in leases:
+        name = _get_tenant_name(landlord_id, lease.get("tenantPhone", ""))
+        if tenant_name.lower() in name.lower():
+            match = lease
+            break
+
+    if not match:
+        return f"No encontré un inquilino activo con el nombre '{tenant_name}'."
+
+    phone = match.get("tenantPhone", "")
+    if not phone:
+        return "El inquilino no tiene número registrado; no se puede actualizar el correo."
+
+    get_table("tenants").update_item(
+        Key={"landlordId": landlord_id, "tenantPhone": phone},
+        UpdateExpression="SET email = :e",
+        ExpressionAttributeValues={":e": email.strip().lower()},
+    )
+
+    alias = _get_property_alias(match["propertyId"])
+    display_name = _get_tenant_name(landlord_id, phone)
+    return f"✅ Correo de *{display_name}* ({alias}) actualizado: {email.strip().lower()}"
+
+
+@tool
+def update_my_email(email: str) -> str:
+    """Actualiza tu propio correo electrónico para recibir reportes y recordatorios. email es el nuevo correo del arrendador."""
+    err = _require_landlord()
+    if err:
+        return err
+    landlord_id = _landlord_id()
+
+    get_table("landlords").update_item(
+        Key={"landlordId": landlord_id},
+        UpdateExpression="SET email = :e",
+        ExpressionAttributeValues={":e": email.strip().lower()},
+    )
+    return f"✅ Tu correo fue actualizado: {email.strip().lower()}"
+
+
+@tool
 def remove_tenant(tenant_name: str, confirm: bool = False) -> str:
     """Elimina un inquilino y su contrato activo. confirm debe ser True para ejecutar el borrado. Úsalo cuando hay un error de registro o el contrato terminó."""
     err = _require_landlord()

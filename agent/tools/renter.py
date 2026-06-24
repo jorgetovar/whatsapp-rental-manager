@@ -164,6 +164,26 @@ def report_issue(description: str) -> str:
 
 
 @tool
+def update_my_email(email: str) -> str:
+    """Actualiza tu correo electrónico para recibir recordatorios de pago. email es el nuevo correo del inquilino."""
+    err = _require_renter()
+    if err:
+        return err
+
+    landlord_id = _ctx().get("landlordId", "")
+    tenant_phone = _ctx().get("tenantPhone", "")
+    if not tenant_phone:
+        return "No encontré tu número de teléfono en el sistema."
+
+    get_table("tenants").update_item(
+        Key={"landlordId": landlord_id, "tenantPhone": tenant_phone},
+        UpdateExpression="SET email = :e",
+        ExpressionAttributeValues={":e": email.strip().lower()},
+    )
+    return f"✅ Tu correo fue actualizado: {email.strip().lower()}\nA partir de ahora recibirás recordatorios en esa dirección."
+
+
+@tool
 def my_contract_info() -> str:
     """Muestra la información básica de tu contrato: inmueble, canon, día de pago, fechas de inicio y fin."""
     err = _require_renter()

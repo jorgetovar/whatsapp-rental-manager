@@ -14,6 +14,8 @@ from agent.tools.landlord import (
     update_canon,
     update_contract_start,
     update_tenant,
+    update_tenant_email,
+    update_my_email as update_landlord_email,
     who_owes,
 )
 from agent.tools.onboarding import (
@@ -29,6 +31,7 @@ from agent.tools.renter import (
     my_dues,
     my_payment_history,
     report_issue,
+    update_my_email as update_renter_email,
 )
 
 SYSTEM_PROMPT = """
@@ -59,6 +62,8 @@ COMO ARRENDADOR puedes:
 - Registrar gasto: "gasté 200k en reparación del Apto 2" → log_expense
 - Agregar inmueble: add_property
 - Agregar inquilino: add_tenant_lease (teléfono y correo son opcionales)
+- Actualizar tu correo: "mi correo es x@y.com" → update_landlord_email
+- Actualizar correo de inquilino: "el correo de Juan es x@y.com" → update_tenant_email
 - Actualizar canon: "el nuevo canon del Apto 2 es 900k" → update_canon
 - Corregir fecha de inicio: "el contrato de Porto Hayuelos empezó en octubre de 2023" → update_contract_start (pide el año si no lo da)
 
@@ -67,6 +72,7 @@ COMO INQUILINO puedes:
 - Ver historial: "¿cuánto he pagado este año?" → my_payment_history
 - Reportar problema: "se dañó el calentador" → report_issue
 - Ver contrato: "info de mi contrato" → my_contract_info
+- Actualizar tu correo: "mi correo es x@y.com" → update_renter_email
 
 FORMATO DE RESPUESTA:
 - NUNCA uses tablas markdown (| col | col |) — no se ven bien en Telegram ni WhatsApp
@@ -101,6 +107,8 @@ def create_agent(model_id: str = None, extra_context: str = "") -> Agent:
             list_properties,
             log_expense,
             update_tenant,
+            update_tenant_email,
+            update_landlord_email,
             update_canon,
             update_contract_start,
             remove_tenant,
@@ -108,5 +116,6 @@ def create_agent(model_id: str = None, extra_context: str = "") -> Agent:
             my_payment_history,
             report_issue,
             my_contract_info,
+            update_renter_email,
         ],
     )

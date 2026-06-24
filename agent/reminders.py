@@ -93,7 +93,10 @@ def job_late_tenant_reminder(force: bool = False):
             "Si ya lo hiciste, cuéntanos el método (Nequi, Daviplata, transferencia) "
             "para que tu arrendador lo confirme. Si no, ¡recuerda hacerlo pronto! 😊"
         )
-        notify_tenant(lease["landlordId"], tenant_phone, msg)
+        notify_tenant(
+            lease["landlordId"], tenant_phone, msg,
+            subject=f"Recordatorio de pago — {alias}",
+        )
         logger.info("Late tenant reminder sent to %s", tenant_phone)
 
 
@@ -123,7 +126,10 @@ def job_late_landlord_alert(force: bool = False):
             f"Canon: {_fmt_amount(canon)} — período {period_label}\n"
             "Ya le enviamos un recordatorio. Puedes escribir 'quién debe' para ver el resumen completo."
         )
-        notify_landlord(landlord_id, msg)
+        notify_landlord(
+            landlord_id, msg,
+            subject=f"Pago pendiente — {tenant_name} ({alias})",
+        )
         logger.info("Late landlord alert sent for lease %s", lease["leaseId"])
 
 

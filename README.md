@@ -22,7 +22,9 @@ Bot: 📊 Resumen 2026-06
      Recaudado: $800.000 de $2.950.000
 ```
 
-<!-- Add a real Telegram screenshot or GIF here: docs/demo.png -->
+| Bienvenida | Capacidades | Multilenguaje y alcance |
+|:---:|:---:|:---:|
+| ![Welcome](docs/demo-welcome.png) | ![Capabilities](docs/demo-capabilities.png) | ![Multilingual](docs/demo-multilingual.png) |
 
 ---
 

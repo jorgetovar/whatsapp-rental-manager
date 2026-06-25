@@ -5,7 +5,7 @@ from datetime import datetime, timedelta, timezone
 from boto3.dynamodb.conditions import Key
 
 from agent.notifications import date_es, notify_landlord, notify_tenant
-from db.client import get_table
+from db.client import get_table, paginated_query
 
 logger = logging.getLogger(__name__)
 
@@ -21,11 +21,14 @@ def _current_period() -> str:
 
 
 def _payment_exists(lease_id: str, period: str) -> bool:
-    resp = get_table("payments").query(
-        IndexName="leaseId-period-index",
-        KeyConditionExpression=Key("leaseId").eq(lease_id) & Key("period").eq(period),
+    return any(
+        i.get("status") == "paid"
+        for i in paginated_query(
+            get_table("payments"),
+            IndexName="leaseId-period-index",
+            KeyConditionExpression=Key("leaseId").eq(lease_id) & Key("period").eq(period),
+        )
     )
-    return any(i.get("status") == "paid" for i in resp.get("Items", []))
 
 
 def _get_all_active_leases() -> list[dict]:
@@ -156,11 +159,14 @@ def job_monthly_summary(force: bool = False):
         landlord_id = landlord["landlordId"]
         landlord_name = landlord.get("name", "")
 
-        leases_resp = get_table("leases").query(
-            IndexName="landlordId-index",
-            KeyConditionExpression=Key("landlordId").eq(landlord_id),
-        )
-        active_leases = [l for l in leases_resp.get("Items", []) if l.get("status") == "active"]
+        active_leases = [
+            l for l in paginated_query(
+                get_table("leases"),
+                IndexName="landlordId-index",
+                KeyConditionExpression=Key("landlordId").eq(landlord_id),
+            )
+            if l.get("status") == "active"
+        ]
         if not active_leases:
             continue
 
@@ -282,11 +288,11 @@ def job_annual_report(force: bool = False):
         landlord_email = landlord.get("email", "")
         landlord_name = landlord.get("name", "")
 
-        leases_resp = get_table("leases").query(
+        all_leases = paginated_query(
+            get_table("leases"),
             IndexName="landlordId-index",
             KeyConditionExpression=Key("landlordId").eq(landlord_id),
         )
-        all_leases = leases_resp.get("Items", [])
         if not all_leases:
             continue
 
@@ -297,20 +303,20 @@ def job_annual_report(force: bool = False):
 
         income_by_prop: dict[str, int] = {pid: 0 for pid in property_ids}
         for lease in all_leases:
-            payments_resp = get_table("payments").query(
+            for p in paginated_query(
+                get_table("payments"),
                 IndexName="leaseId-period-index",
                 KeyConditionExpression=Key("leaseId").eq(lease["leaseId"]) & Key("period").begins_with(target_year),
-            )
-            for p in payments_resp.get("Items", []):
+            ):
                 if p.get("status") == "paid":
                     income_by_prop[lease["propertyId"]] += int(p.get("amount", 0))
 
-        issues_resp = get_table("issues").query(
+        expenses_by_prop: dict[str, list[dict]] = {pid: [] for pid in property_ids}
+        for issue in paginated_query(
+            get_table("issues"),
             IndexName="landlordId-index",
             KeyConditionExpression=Key("landlordId").eq(landlord_id),
-        )
-        expenses_by_prop: dict[str, list[dict]] = {pid: [] for pid in property_ids}
-        for issue in issues_resp.get("Items", []):
+        ):
             pid = issue.get("propertyId", "")
             if pid in expenses_by_prop and issue.get("status") == "logged" and issue.get("date", "").startswith(target_year):
                 expenses_by_prop[pid].append(issue)

@@ -3,7 +3,7 @@ import logging
 
 from boto3.dynamodb.conditions import Key
 
-from db.client import get_table
+from db.client import get_table, paginated_query
 from db.models import CallerContext
 
 logger = logging.getLogger(__name__)
@@ -30,11 +30,11 @@ def resolve_caller_sync(phone: str) -> list[CallerContext]:
 
     try:
         leases_table = get_table("leases")
-        resp = leases_table.query(
+        for item in paginated_query(
+            leases_table,
             IndexName="tenantPhone-index",
             KeyConditionExpression=Key("tenantPhone").eq(phone),
-        )
-        for item in resp.get("Items", []):
+        ):
             if item.get("status") == "active":
                 contexts.append(
                     CallerContext(

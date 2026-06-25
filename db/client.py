@@ -31,3 +31,16 @@ def get_dynamodb():
 
 def get_table(name: str):
     return get_dynamodb().Table(TABLE_NAMES[name])
+
+
+def paginated_query(table, **kwargs) -> list:
+    """DynamoDB query that follows LastEvaluatedKey until all pages are fetched."""
+    items = []
+    while True:
+        resp = table.query(**kwargs)
+        items.extend(resp.get("Items", []))
+        last_key = resp.get("LastEvaluatedKey")
+        if not last_key:
+            break
+        kwargs["ExclusiveStartKey"] = last_key
+    return items

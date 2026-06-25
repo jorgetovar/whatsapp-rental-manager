@@ -32,7 +32,7 @@ def _verify_signature(secret: str, header: str) -> bool:
 
 def _build_user_context(caller: dict) -> str:
     from boto3.dynamodb.conditions import Key
-    from db.client import get_table
+    from db.client import get_table, paginated_query
 
     landlord_id = caller.get("landlordId", "")
     role = caller.get("role", "")
@@ -46,10 +46,11 @@ def _build_user_context(caller: dict) -> str:
         ).get("Item")
         if landlord:
             name = landlord.get("name", "")
-            leases = get_table("leases").query(
+            leases = paginated_query(
+                get_table("leases"),
                 IndexName="landlordId-index",
                 KeyConditionExpression=Key("landlordId").eq(landlord_id),
-            ).get("Items", [])
+            )
             active = sum(1 for l in leases if l.get("status") == "active")
             return (
                 base +

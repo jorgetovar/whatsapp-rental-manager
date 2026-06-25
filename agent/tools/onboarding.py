@@ -5,7 +5,7 @@ from datetime import datetime, timezone
 
 from strands import tool
 
-from db.client import get_table
+from db.client import get_table, paginated_query
 from db.models import ConsentRecord, Landlord, Lease, Property, Tenant
 
 # Set by the bridge before each agent invocation; tools read caller context from here.
@@ -161,13 +161,13 @@ def add_tenant_lease(
 
     # Resolve alias to UUID if the model passed the display name instead of the ID
     from boto3.dynamodb.conditions import Key as DKey
-    props_resp = get_table("properties").query(
-        IndexName="landlordId-index",
-        KeyConditionExpression=DKey("landlordId").eq(landlord_id),
-    )
     matched = next(
-        (p for p in props_resp.get("Items", [])
-         if p.get("alias", "").lower() == property_id.lower() or p.get("propertyId") == property_id),
+        (p for p in paginated_query(
+            get_table("properties"),
+            IndexName="landlordId-index",
+            KeyConditionExpression=DKey("landlordId").eq(landlord_id),
+        )
+        if p.get("alias", "").lower() == property_id.lower() or p.get("propertyId") == property_id),
         None,
     )
     if not matched:

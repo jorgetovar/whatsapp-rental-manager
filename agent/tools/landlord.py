@@ -5,7 +5,7 @@ from datetime import datetime, timezone
 from boto3.dynamodb.conditions import Key
 from strands import tool
 
-from db.client import get_table
+from db.client import get_table, paginated_query
 from db.models import Issue, Payment
 from agent.tools.onboarding import CURRENT_CONTEXT
 
@@ -33,11 +33,12 @@ def _fmt_amount(amount: int) -> str:
 
 
 def _get_active_leases(landlord_id: str) -> list[dict]:
-    resp = get_table("leases").query(
+    items = paginated_query(
+        get_table("leases"),
         IndexName="landlordId-index",
         KeyConditionExpression=Key("landlordId").eq(landlord_id),
     )
-    return [i for i in resp.get("Items", []) if i.get("status") == "active"]
+    return [i for i in items if i.get("status") == "active"]
 
 
 def _get_tenant_name(landlord_id: str, tenant_phone: str) -> str:
@@ -67,11 +68,11 @@ def _find_lease_by_name_or_phone(landlord_id: str, identifier: str) -> list[dict
 
 
 def _payment_exists(lease_id: str, period: str) -> bool:
-    resp = get_table("payments").query(
+    items = paginated_query(
+        get_table("payments"),
         IndexName="leaseId-period-index",
         KeyConditionExpression=Key("leaseId").eq(lease_id) & Key("period").eq(period),
     )
-    items = resp.get("Items", [])
     return any(i.get("status") == "paid" for i in items)
 
 
@@ -214,11 +215,11 @@ def list_properties() -> str:
     if err:
         return err
     landlord_id = _landlord_id()
-    resp = get_table("properties").query(
+    items = paginated_query(
+        get_table("properties"),
         IndexName="landlordId-index",
         KeyConditionExpression=Key("landlordId").eq(landlord_id),
     )
-    items = resp.get("Items", [])
 
     if not items:
         return "No tienes inmuebles registrados. Usa add_property para agregar uno."
@@ -271,12 +272,13 @@ def log_expense(
     landlord_id = _landlord_id()
 
     # Find property by alias
-    resp = get_table("properties").query(
+    props = paginated_query(
+        get_table("properties"),
         IndexName="landlordId-index",
         KeyConditionExpression=Key("landlordId").eq(landlord_id),
     )
     prop = next(
-        (p for p in resp.get("Items", []) if p.get("alias", "").lower() == property_alias.lower()),
+        (p for p in props if p.get("alias", "").lower() == property_alias.lower()),
         None,
     )
     if not prop:
@@ -421,12 +423,13 @@ def set_admin_payment(
         return err
     landlord_id = _landlord_id()
 
-    resp = get_table("properties").query(
+    props = paginated_query(
+        get_table("properties"),
         IndexName="landlordId-index",
         KeyConditionExpression=Key("landlordId").eq(landlord_id),
     )
     prop = next(
-        (p for p in resp.get("Items", []) if p.get("alias", "").lower() == property_alias.lower()),
+        (p for p in props if p.get("alias", "").lower() == property_alias.lower()),
         None,
     )
     if not prop:
@@ -596,11 +599,11 @@ def annual_report(year: str = "") -> str:
     target_year = year.strip() if year.strip() else str(datetime.now(timezone.utc).year - 1)
 
     # Fetch all leases (active + terminated) for this landlord
-    leases_resp = get_table("leases").query(
+    all_leases = paginated_query(
+        get_table("leases"),
         IndexName="landlordId-index",
         KeyConditionExpression=Key("landlordId").eq(landlord_id),
     )
-    all_leases = leases_resp.get("Items", [])
     if not all_leases:
         return f"No tienes contratos registrados para {target_year}."
 
@@ -614,24 +617,26 @@ def annual_report(year: str = "") -> str:
     # Income: payments for this year grouped by propertyId
     income_by_prop: dict[str, int] = {pid: 0 for pid in property_ids}
     for lease in all_leases:
-        payments_resp = get_table("payments").query(
+        for p in paginated_query(
+            get_table("payments"),
             IndexName="leaseId-period-index",
             KeyConditionExpression=Key("leaseId").eq(lease["leaseId"]) & Key("period").begins_with(target_year),
-        )
-        for p in payments_resp.get("Items", []):
+        ):
             if p.get("status") == "paid":
                 income_by_prop[lease["propertyId"]] = income_by_prop.get(lease["propertyId"], 0) + int(p.get("amount", 0))
 
-    # Expenses: issues with status="logged" for this year, grouped by propertyId
+    # Expenses: query issues once for this landlord, group by propertyId (avoids N+1)
     expenses_by_prop: dict[str, list[dict]] = {pid: [] for pid in property_ids}
-    for pid in property_ids:
-        issues_resp = get_table("issues").query(
-            IndexName="landlordId-index",
-            KeyConditionExpression=Key("landlordId").eq(landlord_id),
-        )
-        for issue in issues_resp.get("Items", []):
-            if issue.get("propertyId") == pid and issue.get("status") == "logged" and issue.get("date", "").startswith(target_year):
-                expenses_by_prop[pid].append(issue)
+    for issue in paginated_query(
+        get_table("issues"),
+        IndexName="landlordId-index",
+        KeyConditionExpression=Key("landlordId").eq(landlord_id),
+    ):
+        pid = issue.get("propertyId")
+        if (pid in expenses_by_prop
+                and issue.get("status") == "logged"
+                and issue.get("date", "").startswith(target_year)):
+            expenses_by_prop[pid].append(issue)
 
     total_income = sum(income_by_prop.values())
     total_expenses = sum(int(e.get("cost", 0)) for exps in expenses_by_prop.values() for e in exps)

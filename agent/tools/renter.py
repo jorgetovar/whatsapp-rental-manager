@@ -5,7 +5,7 @@ from datetime import datetime, timezone
 from boto3.dynamodb.conditions import Key
 from strands import tool
 
-from db.client import get_table
+from db.client import get_table, paginated_query
 from db.models import Issue
 from agent.tools.onboarding import CURRENT_CONTEXT
 
@@ -42,11 +42,14 @@ def _get_property_alias(property_id: str) -> str:
 
 
 def _payment_for_period(lease_id: str, period: str) -> dict | None:
-    resp = get_table("payments").query(
-        IndexName="leaseId-period-index",
-        KeyConditionExpression=Key("leaseId").eq(lease_id) & Key("period").eq(period),
-    )
-    items = [i for i in resp.get("Items", []) if i.get("status") == "paid"]
+    items = [
+        i for i in paginated_query(
+            get_table("payments"),
+            IndexName="leaseId-period-index",
+            KeyConditionExpression=Key("leaseId").eq(lease_id) & Key("period").eq(period),
+        )
+        if i.get("status") == "paid"
+    ]
     return items[0] if items else None
 
 
@@ -103,11 +106,14 @@ def my_payment_history(year: str = "") -> str:
     year = year or str(datetime.now(timezone.utc).year)
     lease_id = lease["leaseId"]
 
-    resp = get_table("payments").query(
-        IndexName="leaseId-period-index",
-        KeyConditionExpression=Key("leaseId").eq(lease_id) & Key("period").begins_with(year),
+    payments = sorted(
+        paginated_query(
+            get_table("payments"),
+            IndexName="leaseId-period-index",
+            KeyConditionExpression=Key("leaseId").eq(lease_id) & Key("period").begins_with(year),
+        ),
+        key=lambda p: p.get("period", ""),
     )
-    payments = sorted(resp.get("Items", []), key=lambda p: p.get("period", ""))
 
     month_names = {
         "01": "Ene", "02": "Feb", "03": "Mar", "04": "Abr",

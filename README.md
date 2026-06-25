@@ -1,4 +1,4 @@
-# WhatsApp Rental Manager
+# WhatsApp Rental Manager [![CI](https://github.com/jorgetovar/whatsapp-rental-manager/actions/workflows/ci.yml/badge.svg)](https://github.com/jorgetovar/whatsapp-rental-manager/actions/workflows/ci.yml)
 
 Managing rental properties in Colombia means tracking who paid, who still owes, when contracts hit their annual IPC-adjustment anniversary, and remembering the building admin fee — all over WhatsApp or phone calls. No existing app fits that workflow.
 

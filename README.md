@@ -1,6 +1,38 @@
-# WhatsApp Rental Manager — Basic Version
+# WhatsApp Rental Manager
 
-Asistente de gestión de arriendos para Colombia. Two-sided: arrendadores registran pagos e inmuebles; inquilinos consultan sus obligaciones. Canal: Telegram (para dogfooding); WhatsApp (producción).
+Managing rental properties in Colombia means tracking who paid, who still owes, when contracts hit their annual IPC-adjustment anniversary, and remembering the building admin fee — all over WhatsApp or phone calls. No existing app fits that workflow.
+
+**MiArriendoBot** is a conversational rental assistant built on AWS + Claude. Landlords send natural-language messages; the bot registers payments, answers queries, and fires automatic reminders. Renters can check their own dues, payment history, and contract info through the same chat.
+
+```
+Tú:  Juan pagó 800k
+Bot: ✅ Pago registrado:
+     Inquilino: Juan — Apto 2
+     Monto: $800.000 · Período: 2026-06 · Método: nequi
+
+Tú:  ¿quién debe este mes?
+Bot: 📋 Pendientes junio 2026:
+     • Pedro (PH): $1.200.000
+     • Ana (Apto 3): $950.000
+
+Tú:  resumen del mes
+Bot: 📊 Resumen 2026-06
+     Pagaron:   ✅ Juan — Apto 2 ($800.000)
+     Pendientes: ⏳ Pedro (PH) · ⏳ Ana (Apto 3)
+     Recaudado: $800.000 de $2.950.000
+```
+
+<!-- Add a real Telegram screenshot or GIF here: docs/demo.png -->
+
+---
+
+📐 **Engineering deep-dive & lessons:** [ARCHITECTURE.md](./ARCHITECTURE.md)
+
+Key learnings inside:
+- [AI agent design — system-prompt engineering, dynamic context injection, tool error handling](./ARCHITECTURE.md#5-the-ai-agent--how-it-works)
+- [Conversation memory in Lambda — the sliding-window bug that broke production at turn 10](./ARCHITECTURE.md#7-conversation-memory-in-dynamodb)
+- [AWS credential pattern that works both locally and in Lambda without branching](./ARCHITECTURE.md#13-aws-credentials--the-right-pattern)
+- [Email deliverability — why Gmail-as-FROM silently fails, and the DKIM/DMARC fix](./ARCHITECTURE.md#11-email-deliverability--spf-dkim-dmarc)
 
 ---
 
@@ -30,6 +62,8 @@ API Gateway ──► Lambda: webhook
 
 ### 1. Install dependencies
 ```bash
+python3 -m venv .venv
+source .venv/bin/activate
 pip install -r requirements.txt
 ```
 
@@ -40,30 +74,30 @@ cp .env.example .env
 #   TELEGRAM_BOT_TOKEN  — from BotFather
 #   AWS_PROFILE         — default-c1 (already set as default)
 #   AWS_REGION          — us-east-1 or your region
-#   BEDROCK_MODEL_ID    — us.anthropic.claude-sonnet-4-5
+#   BEDROCK_MODEL_ID    — us.anthropic.claude-sonnet-4-6
 ```
 
 ### 3. Create DynamoDB tables
 ```bash
 # Real AWS (uses profile default-c1)
-python setup_db.py
+python3 setup_db.py
 
 # Or with DynamoDB Local
-DYNAMODB_ENDPOINT=http://localhost:8000 python setup_db.py
+DYNAMODB_ENDPOINT=http://localhost:8000 python3 setup_db.py
 ```
 
 ### 4. Configure dev phone map
-Edit `dev_phone_map.json` to map your Telegram user ID to a Colombian phone number:
-```json
-{
-  "YOUR_TELEGRAM_USER_ID": "+573001234567"
-}
+Copy the example and map your Telegram user ID to a Colombian phone number:
+```bash
+cp dev_phone_map.example.json dev_phone_map.json
+# Edit dev_phone_map.json:
+# { "YOUR_TELEGRAM_USER_ID": "+573001234567" }
 ```
 Get your Telegram user ID by messaging `@userinfobot`.
 
 ### 5. Run
 ```bash
-python main.py
+python3 main.py
 ```
 
 ---
@@ -75,7 +109,7 @@ whatsapp-rental-manager/
 ├── main.py                    # Entry point: bot + scheduler (local dev)
 ├── setup_db.py                # Create DynamoDB tables
 ├── template.yaml              # SAM — all Lambdas + EventBridge schedules
-├── dev_phone_map.json         # Telegram user_id → phone (dev only)
+├── dev_phone_map.example.json # Telegram user_id → phone (dev only; copy to dev_phone_map.json)
 ├── db/
 │   ├── client.py              # DynamoDB connection (profile default-c1)
 │   └── models.py              # Pydantic data models
@@ -92,7 +126,8 @@ whatsapp-rental-manager/
 │       ├── onboarding.py      # accept_consent, save_landlord, add_property, add_tenant_lease
 │       ├── landlord.py        # log_payment, who_owes, monthly_summary, list_properties, log_expense
 │       └── renter.py          # my_dues, my_payment_history, report_issue, my_contract_info
-└── reminders/                 # Lambda handlers for each EventBridge job
+├── reminders/                 # Lambda handlers for each EventBridge job
+└── tests/                     # pytest suite — runs offline, no AWS calls
 ```
 
 ---
@@ -131,7 +166,8 @@ Dual-channel: **Telegram** (instant) + **Email** (formal record).
 
 ---
 
-## Milestones Implemented
+<details>
+<summary>Development milestones</summary>
 
 - **M1** — Telegram bridge + Strands agent wired up
 - **M2** — `log_payment` + DynamoDB storage
@@ -140,9 +176,17 @@ Dual-channel: **Telegram** (instant) + **Email** (formal record).
 - **M4** — Reminders (APScheduler local / EventBridge in production)
 - **M5** — Email notifications via SES + contract anniversary + admin fee reminders + annual report
 
+</details>
+
 ## Next Steps
 
 - **M6** — Voice notes via Amazon Transcribe
 - **M7** — Contract PDF upload → Bedrock Knowledge Base → RAG queries
 - **WhatsApp** — Replace Telegram adapter with AWS End User Messaging Lambda once Meta approval is complete
 - **AgentCore** — Deploy agent to AgentCore Runtime for microVM isolation + managed memory
+
+---
+
+## License
+
+MIT — see [LICENSE](./LICENSE).

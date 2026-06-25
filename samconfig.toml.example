@@ -11,5 +11,5 @@ parallel = true
 capabilities = "CAPABILITY_IAM"
 confirm_changeset = false
 region = "us-east-1"
-profile = "default-c1"
+profile = "your-aws-profile"
 resolve_s3 = true

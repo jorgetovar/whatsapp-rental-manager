@@ -409,11 +409,14 @@ no cost — conversations just disappear after 24 hours.
 Keeping only the last 20 messages prevents hitting that limit while still giving
 Claude enough context for a coherent conversation.
 
-**History sanitization (`_sanitize_messages`)**: Bedrock's Converse API requires
-every assistant `toolUse` block to be immediately followed by a user `toolResult`
-block with the matching ID. Trimming the history to 20 messages can cut through a
-tool-use/result pair, leaving a dangling `toolUse` at the start or a dangling
-`toolResult` at the end. `_sanitize_messages` enforces two invariants:
+**History sanitization (`_sanitize_messages`)**: We shipped the sliding-window
+history without this function. The bug showed up around turn 10 of a real conversation:
+Bedrock started returning `ValidationException: Expected toolResult blocks immediately
+after tool use`. The message window was cutting mid tool-call/result pair, leaving a
+dangling `toolUse` at the start of the stored history. The agent would fail on every
+subsequent message from that user until the 24-hour TTL cleared their history.
+
+The fix — `_sanitize_messages` — enforces two invariants:
 
 1. The first message must be a user message with at least one `text` block — not
    a bare `toolResult` orphaned by having its parent `toolUse` trimmed away.
@@ -758,6 +761,14 @@ without threading it through every function signature. Just remember to
 `boto3.Session(profile_name=None)` correctly falls back to default credential
 resolution. `boto3.Session(profile_name="")` tries to find a profile named `""`
 and may behave unexpectedly. Use `.get()` not `.get("X", "")` for AWS_PROFILE.
+
+**Tests catch bugs that code review misses.**
+Writing the first unit test for `parse_money` surfaced a real correctness bug:
+`parse_money("1.5M")` was returning `15_000_000` instead of `1_500_000`. The
+dot-strip (`text.replace(".", "")`) ran *after* the `m` suffix was removed — so the
+decimal point in `"1.5"` was treated as a Colombian thousands separator and stripped,
+turning `1.5` into `15`. The fix is one conditional: only strip dots when no multiplier
+suffix was present. This bug had shipped; a test would have caught it on day one.
 
 ---
 

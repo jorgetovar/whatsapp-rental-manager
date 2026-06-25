@@ -15,6 +15,9 @@ def _strip_metadata(messages: list) -> list:
     return [{k: v for k, v in m.items() if k != "metadata"} for m in messages]
 
 
+# Battle-tested: shipped the 20-message sliding window without this function.
+# Around turn 10, Bedrock returned ValidationException: Expected toolResult blocks —
+# the window was cutting mid tool-call/result pair. See ARCHITECTURE.md §7 for the story.
 def _sanitize_messages(messages: list) -> list:
     """
     Remove incomplete tool-use/tool-result pairs that arise when the message

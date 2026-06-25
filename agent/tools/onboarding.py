@@ -41,7 +41,9 @@ def parse_money(text: str) -> int:
         multiplier = 1_000
         text = re.sub(r"[^\d.]", "", text)
 
-    text = text.replace(".", "")
+    if multiplier == 1:
+        text = text.replace(".", "")  # plain number → dots are thousands separators
+    # else: keep dot as decimal point so "1.5M" → 1.5 * 1_000_000 = 1_500_000
     try:
         return int(float(text) * multiplier)
     except ValueError:

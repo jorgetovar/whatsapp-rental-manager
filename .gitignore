@@ -25,3 +25,7 @@ build/
 # AWS SAM
 .aws-sam/
 samconfig.toml
+
+# Dev phone map — contains real Telegram user IDs and phone numbers
+# Copy dev_phone_map.example.json → dev_phone_map.json and fill in your own IDs
+dev_phone_map.json

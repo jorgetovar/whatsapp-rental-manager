@@ -1,4 +1,5 @@
 """Telegram webhook Lambda handler — replaces polling for production."""
+import asyncio
 import hmac
 import json
 import logging
@@ -130,8 +131,8 @@ def lambda_handler(event: dict, context) -> dict:
         logger.exception("Agent error for user %s", user_id)
         reply = "Lo siento, ocurrió un error. Por favor intenta de nuevo. 🙏"
 
-    import asyncio
-    asyncio.get_event_loop().run_until_complete(
+    # asyncio.run() — get_event_loop() is deprecated in Python 3.10+ and unreliable in 3.12 Lambda contexts.
+    asyncio.run(
         bot.send_message(chat_id=update.effective_chat.id, text=reply, parse_mode="Markdown")
     )
 

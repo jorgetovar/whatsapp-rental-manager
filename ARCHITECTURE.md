@@ -720,6 +720,16 @@ For ephemeral data (sessions, conversation history, OTPs, temp tokens), always s
 a TTL. DynamoDB deletes items eventually-consistent for free. You pay zero for the
 deletion itself. Compare to writing a cron job to clean up old rows.
 
+**One CloudWatch alarm closes the "silent failure" gap that HTTP monitoring misses.**
+The webhook Lambda catches all exceptions and returns `200` — Telegram requires this,
+otherwise it retries the delivery indefinitely. The side effect: API Gateway always
+looks healthy even when the bot is failing every request. Standard uptime checks on
+the endpoint are useless here. A single `AWS::CloudWatch::Alarm` on the Lambda
+`Errors` metric (threshold: 3 errors in 5 minutes) is the only signal you get if the
+bot goes silent at 2am. Without it, you find out from a user complaint, not a page.
+Deploy with `--parameter-overrides AlertEmail=you@example.com` to wire in email
+notification via SNS.
+
 **Use SAM policy templates.**
 `DynamoDBReadPolicy`, `DynamoDBCrudPolicy`, `SESBulkTemplatedCrudPolicy` are all
 built-in. They're maintained by AWS and more concise than writing raw IAM JSON.
@@ -761,6 +771,15 @@ without threading it through every function signature. Just remember to
 `boto3.Session(profile_name=None)` correctly falls back to default credential
 resolution. `boto3.Session(profile_name="")` tries to find a profile named `""`
 and may behave unexpectedly. Use `.get()` not `.get("X", "")` for AWS_PROFILE.
+
+**`asyncio.get_event_loop()` is deprecated in Python 3.10+ and breaks in 3.12.**
+We shipped `asyncio.get_event_loop().run_until_complete(bot.send_message(...))` in the
+webhook handler. Lambda runs Python 3.12. In some 3.12 thread contexts there is no
+running event loop set, so `get_event_loop()` raises `DeprecationWarning` or
+`RuntimeError` depending on the minor version and execution environment. The fix is
+`asyncio.run(...)` — creates a fresh event loop, runs the coroutine, tears it down.
+One line, eliminates version-dependent behavior, works identically in local dev and
+Lambda. Caught this while reviewing the handler after writing the tests.
 
 **Tests catch bugs that code review misses.**
 Writing the first unit test for `parse_money` surfaced a real correctness bug:

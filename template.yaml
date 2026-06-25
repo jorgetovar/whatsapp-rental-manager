@@ -16,6 +16,15 @@ Globals:
         TELEGRAM_WEBHOOK_SECRET: !Sub '{{resolve:secretsmanager:miarriendobot/telegram:SecretString:webhook_secret}}'
         SES_FROM_EMAIL: !Sub '{{resolve:secretsmanager:miarriendobot/telegram:SecretString:ses_from_email}}'
 
+Parameters:
+  AlertEmail:
+    Type: String
+    Default: ""
+    Description: "Email for webhook error alerts — leave empty to create the alarm without email notification"
+
+Conditions:
+  HasAlertEmail: !Not [!Equals [!Ref AlertEmail, ""]]
+
 Resources:
 
   # ── Telegram webhook handler ──────────────────────────────────────────────
@@ -209,6 +218,37 @@ Resources:
           Properties:
             ScheduleExpression: 'cron(15 13 * * ? *)'  # 8:15am America/Bogota
             ScheduleExpressionTimezone: America/Bogota
+
+  # ── Observability: webhook error alarm ───────────────────────────────────
+  WebhookAlertTopic:
+    Type: AWS::SNS::Topic
+    Condition: HasAlertEmail
+    Properties:
+      TopicName: miarriendobot-alerts
+      Subscription:
+        - Protocol: email
+          Endpoint: !Ref AlertEmail
+
+  WebhookErrorAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmName: miarriendobot-webhook-errors
+      AlarmDescription: "Webhook Lambda errors >= 3 in 5 min — bot may be silently failing users"
+      Namespace: AWS/Lambda
+      MetricName: Errors
+      Dimensions:
+        - Name: FunctionName
+          Value: !Ref TelegramWebhookFunction
+      Statistic: Sum
+      Period: 300
+      EvaluationPeriods: 1
+      Threshold: 3
+      ComparisonOperator: GreaterThanOrEqualToThreshold
+      TreatMissingData: notBreaching
+      AlarmActions: !If
+        - HasAlertEmail
+        - - !Ref WebhookAlertTopic
+        - !Ref AWS::NoValue
 
 Outputs:
   WebhookUrl:

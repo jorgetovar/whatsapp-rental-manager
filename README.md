@@ -182,6 +182,14 @@ Dual-channel: **Telegram** (instant) + **Email** (formal record).
 
 </details>
 
+## Observability
+
+CloudWatch alarms monitor Lambda error rates in production. If the webhook Lambda throws ≥ 3 errors in a 5-minute window the alarm fires and AWS notifies via email — catching silent failures before users notice.
+
+![CloudWatch alarm email — miarriendobot-webhook-errors](docs/observability.png)
+
+---
+
 ## Next Steps
 
 - **M6** — Voice notes via Amazon Transcribe

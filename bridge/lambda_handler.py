@@ -16,16 +16,6 @@ from bridge.telegram_adapter import get_phone_for_user, pick_context
 logger = logging.getLogger(__name__)
 logger.setLevel(os.environ.get("LOG_LEVEL", "INFO"))
 
-_bot: Bot | None = None
-
-
-def _get_bot() -> Bot:
-    global _bot
-    if _bot is None:
-        _bot = Bot(token=os.environ["TELEGRAM_BOT_TOKEN"])
-    return _bot
-
-
 def _verify_signature(secret: str, header: str) -> bool:
     return hmac.compare_digest(secret, header or "")
 
@@ -103,7 +93,7 @@ def lambda_handler(event: dict, context) -> dict:
     except json.JSONDecodeError:
         return {"statusCode": 400, "body": "Bad request"}
 
-    bot = _get_bot()
+    bot = Bot(token=os.environ["TELEGRAM_BOT_TOKEN"])
     update = Update.de_json(body, bot)
 
     if not update.message or not update.message.text:
@@ -132,9 +122,10 @@ def lambda_handler(event: dict, context) -> dict:
         logger.exception("Agent error for user %s", user_id)
         reply = "Lo siento, ocurrió un error. Por favor intenta de nuevo. 🙏"
 
-    # asyncio.run() — get_event_loop() is deprecated in Python 3.10+ and unreliable in 3.12 Lambda contexts.
-    asyncio.run(
-        bot.send_message(chat_id=update.effective_chat.id, text=reply, parse_mode="Markdown")
-    )
+    async def _send(token: str, chat_id: int, text: str) -> None:
+        async with Bot(token=token) as b:
+            await b.send_message(chat_id=chat_id, text=text, parse_mode="Markdown")
+
+    asyncio.run(_send(os.environ["TELEGRAM_BOT_TOKEN"], update.effective_chat.id, reply))
 
     return {"statusCode": 200, "body": "ok"}

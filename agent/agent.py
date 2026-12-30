@@ -125,7 +125,58 @@ FORMATO DE RESPUESTA:
 """
 
 
-def create_agent(model_id: str = None, extra_context: str = "") -> Agent:
+SHARED_TOOLS = [
+    parse_money,
+    parse_phone,
+]
+
+LANDLORD_TOOLS = [
+    accept_consent,
+    save_landlord,
+    add_property,
+    add_tenant_lease,
+    log_payment,
+    who_owes,
+    monthly_summary,
+    list_properties,
+    log_expense,
+    update_tenant,
+    update_tenant_email,
+    update_landlord_email,
+    annual_report,
+    set_admin_payment,
+    update_canon,
+    update_contract_start,
+    remove_tenant,
+]
+
+RENTER_TOOLS = [
+    my_dues,
+    my_payment_history,
+    report_issue,
+    my_contract_info,
+    update_renter_email,
+]
+
+
+def tools_for_role(role: str | None = None) -> list:
+    """Return only the tools the authenticated role is allowed to call.
+
+    The LLM only sees this list — prompt instructions are not a security boundary.
+    Each tool still enforces its own role check before touching DynamoDB.
+    """
+    if role == "renter":
+        return [*SHARED_TOOLS, *RENTER_TOOLS]
+    # landlord (including new/unknown users defaulted to onboarding) and any
+    # unrecognized role: expose landlord tools only — never both role sets.
+    return [*SHARED_TOOLS, *LANDLORD_TOOLS]
+
+
+def create_agent(
+    model_id: str = None,
+    extra_context: str = "",
+    role: str | None = None,
+) -> Agent:
     model_id = model_id or os.environ.get("BEDROCK_MODEL_ID", "us.anthropic.claude-sonnet-4-6")
     boto_session = boto3.Session(
         profile_name=os.environ.get("AWS_PROFILE"),
@@ -135,30 +186,5 @@ def create_agent(model_id: str = None, extra_context: str = "") -> Agent:
     return Agent(
         model=model,
         system_prompt=SYSTEM_PROMPT + extra_context,
-        tools=[
-            accept_consent,
-            save_landlord,
-            add_property,
-            add_tenant_lease,
-            parse_money,
-            parse_phone,
-            log_payment,
-            who_owes,
-            monthly_summary,
-            list_properties,
-            log_expense,
-            update_tenant,
-            update_tenant_email,
-            update_landlord_email,
-            annual_report,
-            set_admin_payment,
-            update_canon,
-            update_contract_start,
-            remove_tenant,
-            my_dues,
-            my_payment_history,
-            report_issue,
-            my_contract_info,
-            update_renter_email,
-        ],
+        tools=tools_for_role(role),
     )

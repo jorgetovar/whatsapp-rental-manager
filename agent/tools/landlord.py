@@ -1,8 +1,10 @@
 """Landlord tools — log payments, query dues, summaries, expenses."""
+import hashlib
 import uuid
 from datetime import datetime, timezone
 
 from boto3.dynamodb.conditions import Key
+from botocore.exceptions import ClientError
 from strands import tool
 
 from db.client import get_table, paginated_query
@@ -68,6 +70,22 @@ def _find_lease_by_name_or_phone(landlord_id: str, identifier: str) -> list[dict
     return matches
 
 
+def _payment_id(lease_id: str, period: str, amount: int) -> str:
+    """Stable id for one payment operation, so retries of the same message don't duplicate it.
+
+    Derived from the inbound message that triggered it (set by the bridge as
+    CURRENT_CONTEXT["sourceMessageId"]) plus the payment's lease/period/amount, so one
+    message that reports several payments still yields distinct ids. Deliberately NOT
+    leaseId+period alone: separate messages reporting partial payments must all be kept.
+    Without a source message (e.g. scripts), falls back to a random id.
+    """
+    source = CURRENT_CONTEXT.get("sourceMessageId", "")
+    if not source:
+        return str(uuid.uuid4())
+    digest = hashlib.sha256(f"{source}|{lease_id}|{period}|{amount}".encode()).hexdigest()
+    return f"pay_{digest[:32]}"
+
+
 # ---------------------------------------------------------------------------
 
 @tool
@@ -105,7 +123,7 @@ def log_payment(
     due_date = f"{period}-{due_day:02d}"
 
     payment = Payment(
-        paymentId=str(uuid.uuid4()),
+        paymentId=_payment_id(lease["leaseId"], period, amount),
         landlordId=landlord_id,
         leaseId=lease["leaseId"],
         tenantPhone=lease["tenantPhone"],
@@ -115,13 +133,28 @@ def log_payment(
         status="paid",
         dueDate=due_date,
         paidDate=paid_date,
+        sourceMessageId=CURRENT_CONTEXT.get("sourceMessageId", ""),
     )
-    get_table("payments").put_item(Item=payment.model_dump())
+    already_recorded = False
+    try:
+        get_table("payments").put_item(
+            Item=payment.model_dump(),
+            ConditionExpression="attribute_not_exists(paymentId)",
+        )
+    except ClientError as e:
+        if e.response.get("Error", {}).get("Code") != "ConditionalCheckFailedException":
+            raise
+        already_recorded = True
 
     tenant_name = _get_tenant_name(landlord_id, lease["tenantPhone"])
     alias = _get_property_alias(lease["propertyId"])
+    header = (
+        "✅ Este pago ya estaba registrado (no se duplicó):"
+        if already_recorded
+        else "✅ Pago registrado:"
+    )
     return (
-        f"✅ Pago registrado:\n"
+        f"{header}\n"
         f"Inquilino: {tenant_name} — {alias}\n"
         f"Monto: {_fmt_amount(amount)}\n"
         f"Período: {period} — Método: {method}"

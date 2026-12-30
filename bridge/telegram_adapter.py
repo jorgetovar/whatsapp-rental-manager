@@ -88,6 +88,9 @@ async def handle_message(update: Update, context: ContextTypes.DEFAULT_TYPE) -> 
     # Set caller context for all tools
     CURRENT_CONTEXT.clear()
     CURRENT_CONTEXT.update(caller.model_dump())
+    CURRENT_CONTEXT["sourceMessageId"] = (
+        f"telegram:{update.effective_chat.id}:{update.message.message_id}"
+    )
 
     # Reuse agent instance per user to preserve conversation history
     if user_id not in _agent_sessions:

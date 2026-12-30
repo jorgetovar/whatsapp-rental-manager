@@ -108,6 +108,10 @@ def lambda_handler(event: dict, context) -> dict:
 
     CURRENT_CONTEXT.clear()
     CURRENT_CONTEXT.update(caller.model_dump())
+    # Stable per-message key: Telegram redelivers the same message_id on webhook retries.
+    CURRENT_CONTEXT["sourceMessageId"] = (
+        f"telegram:{update.effective_chat.id}:{update.message.message_id}"
+    )
     _store_chat_id(caller.model_dump(), update.effective_chat.id)
 
     chat_id = str(update.effective_chat.id)

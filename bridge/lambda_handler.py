@@ -117,7 +117,7 @@ def lambda_handler(event: dict, context) -> dict:
     chat_id = str(update.effective_chat.id)
     try:
         user_ctx = _build_user_context(caller.model_dump())
-        agent = create_agent(extra_context=user_ctx)
+        agent = create_agent(extra_context=user_ctx, role=caller.role)
         agent.messages = load_history(chat_id)
         response = agent(text)
         reply = str(response)

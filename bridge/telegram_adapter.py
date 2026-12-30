@@ -92,10 +92,12 @@ async def handle_message(update: Update, context: ContextTypes.DEFAULT_TYPE) -> 
         f"telegram:{update.effective_chat.id}:{update.message.message_id}"
     )
 
-    # Reuse agent instance per user to preserve conversation history
-    if user_id not in _agent_sessions:
-        _agent_sessions[user_id] = create_agent()
-    rental_agent = _agent_sessions[user_id]
+    # Reuse agent per (user, role) so tool exposure matches the active role
+    # and conversation history does not leak across landlord/renter modes.
+    session_key = (user_id, caller.role)
+    if session_key not in _agent_sessions:
+        _agent_sessions[session_key] = create_agent(role=caller.role)
+    rental_agent = _agent_sessions[session_key]
 
     try:
         response = rental_agent(text)

@@ -88,6 +88,9 @@ async def handle_message(update: Update, context: ContextTypes.DEFAULT_TYPE) -> 
     # Set caller context for all tools
     CURRENT_CONTEXT.clear()
     CURRENT_CONTEXT.update(caller.model_dump())
+    CURRENT_CONTEXT["sourceMessageId"] = (
+        f"telegram:{update.effective_chat.id}:{update.message.message_id}"
+    )
 
     # Reuse agent per (user, role) so tool exposure matches the active role
     # and conversation history does not leak across landlord/renter modes.

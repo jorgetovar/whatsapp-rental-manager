@@ -6,6 +6,7 @@ from boto3.dynamodb.conditions import Key
 
 from agent.notifications import date_es, notify_landlord, notify_tenant
 from db.client import get_table, paginated_query
+from db.payment_balance import get_rent_balance
 
 logger = logging.getLogger(__name__)
 
@@ -18,17 +19,6 @@ def _fmt_amount(amount: int) -> str:
 
 def _current_period() -> str:
     return datetime.now(timezone.utc).strftime("%Y-%m")
-
-
-def _payment_exists(lease_id: str, period: str) -> bool:
-    return any(
-        i.get("status") == "paid"
-        for i in paginated_query(
-            get_table("payments"),
-            IndexName="leaseId-period-index",
-            KeyConditionExpression=Key("leaseId").eq(lease_id) & Key("period").eq(period),
-        )
-    )
 
 
 def _get_all_active_leases() -> list[dict]:
@@ -76,14 +66,14 @@ def job_late_tenant_reminder(force: bool = False):
 
         if not force and today.date() != reminder_date.date():
             continue
-        if _payment_exists(lease["leaseId"], period):
+        balance = get_rent_balance(lease, period)
+        if balance.outstanding == 0:
             continue
 
         tenant_phone = lease.get("tenantPhone", "")
         if not tenant_phone:
             continue
 
-        canon = int(lease.get("canon", 0))
         alias = _get_property_alias(lease["propertyId"])
         landlord_name = get_table("landlords").get_item(
             Key={"landlordId": lease["landlordId"]}
@@ -91,8 +81,8 @@ def job_late_tenant_reminder(force: bool = False):
 
         msg = (
             f"Hola 👋 Te escribe el asistente de *{landlord_name}*.\n\n"
-            f"Tu arriendo del *{alias}* por {_fmt_amount(canon)} venció hace {GRACE_DAYS} días "
-            f"y aún no vemos el pago registrado.\n\n"
+            f"Tu arriendo del *{alias}* venció hace {GRACE_DAYS} días. "
+            f"Saldo pendiente: {_fmt_amount(balance.outstanding)}.\n\n"
             "Si ya lo hiciste, cuéntanos el método (Nequi, Daviplata, transferencia) "
             "para que tu arrendador lo confirme. Si no, ¡recuerda hacerlo pronto! 😊"
         )
@@ -114,19 +104,19 @@ def job_late_landlord_alert(force: bool = False):
 
         if not force and today.date() != reminder_date.date():
             continue
-        if _payment_exists(lease["leaseId"], period):
+        balance = get_rent_balance(lease, period)
+        if balance.outstanding == 0:
             continue
 
         landlord_id = lease["landlordId"]
         tenant_phone = lease.get("tenantPhone", "")
         tenant_name = _get_tenant_name(landlord_id, tenant_phone) if tenant_phone else "Inquilino sin número"
         alias = _get_property_alias(lease["propertyId"])
-        canon = int(lease.get("canon", 0))
         period_label = period
 
         msg = (
-            f"💸 *{tenant_name}* ({alias}) lleva {GRACE_DAYS} días sin pagar.\n\n"
-            f"Canon: {_fmt_amount(canon)} — período {period_label}\n"
+            f"💸 *{tenant_name}* ({alias}) tiene un saldo pendiente {GRACE_DAYS} días después del vencimiento.\n\n"
+            f"Saldo pendiente: {_fmt_amount(balance.outstanding)} — período {period_label}\n"
             "Ya le enviamos un recordatorio. Puedes escribir 'quién debe' para ver el resumen completo."
         )
         notify_landlord(
@@ -170,23 +160,23 @@ def job_monthly_summary(force: bool = False):
         if not active_leases:
             continue
 
-        total_canon = sum(int(l.get("canon", 0)) for l in active_leases)
-        paid_leases = [l for l in active_leases if _payment_exists(l["leaseId"], period)]
-        collected = sum(int(l.get("canon", 0)) for l in paid_leases)
-        pending = total_canon - collected
-        pending_count = len(active_leases) - len(paid_leases)
+        balances = [get_rent_balance(l, period) for l in active_leases]
+        collected = sum(b.received for b in balances)
+        pending = sum(b.outstanding for b in balances)
+        pending_count = sum(b.outstanding > 0 for b in balances)
+        paid_count = len(balances) - pending_count
 
         greeting = f"Hola {landlord_name} 👋\n\n" if landlord_name else "Hola 👋\n\n"
 
         if pending == 0:
             summary = (
-                f"¡Cerraste {month_label} al 100%! 🎉 Todos tus inquilinos pagaron a tiempo.\n"
+                f"¡Cerraste {month_label} al 100%! 🎉 Todos tus inquilinos están al día con ese período.\n"
                 f"Total recaudado: {_fmt_amount(collected)}"
             )
         else:
             summary = (
                 f"Así cerró {month_label}:\n"
-                f"• Recaudado: {_fmt_amount(collected)} ({len(paid_leases)}/{len(active_leases)} pagos)\n"
+                f"• Recaudado: {_fmt_amount(collected)} ({paid_count}/{len(active_leases)} contratos al día)\n"
                 f"• Pendiente: {_fmt_amount(pending)} ({pending_count} inquilino{'s' if pending_count > 1 else ''})\n\n"
                 "Escribe 'quién debe' si quieres ver el detalle."
             )

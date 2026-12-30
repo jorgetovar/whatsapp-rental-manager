@@ -20,6 +20,12 @@ def _landlord_id() -> str:
     return CURRENT_CONTEXT.get("landlordId", "")
 
 
+def _require_landlord() -> str | None:
+    if CURRENT_CONTEXT.get("role") != "landlord":
+        return "Esta función solo está disponible para arrendadores."
+    return None
+
+
 # ---------------------------------------------------------------------------
 # Money / phone parsers (exposed as tools so the agent can call them inline)
 # ---------------------------------------------------------------------------
@@ -73,6 +79,9 @@ def parse_phone(text: str) -> str:
 @tool
 def accept_consent(channel: str = "telegram") -> str:
     """Registra el consentimiento de tratamiento de datos personales (Ley 1581 de 2012). Debe llamarse antes de guardar cualquier dato personal."""
+    err = _require_landlord()
+    if err:
+        return err
     phone = _landlord_id()
     if not phone:
         return "Error: no se pudo identificar el número del usuario."
@@ -98,6 +107,9 @@ def accept_consent(channel: str = "telegram") -> str:
 @tool
 def save_landlord(name: str, email: str = "", tax_id: str = "") -> str:
     """Guarda la información del arrendador. name es el nombre completo."""
+    err = _require_landlord()
+    if err:
+        return err
     phone = _landlord_id()
     if not phone:
         return "Error: no se pudo identificar el número."
@@ -121,7 +133,12 @@ def save_landlord(name: str, email: str = "", tax_id: str = "") -> str:
 @tool
 def add_property(alias: str, canon: int, due_day: int = 5, address: str = "", city: str = "") -> str:
     """Registra un inmueble. alias es el nombre corto (ej: 'Apto 2'), canon es el valor mensual en pesos COP, due_day es el día de pago (1-28)."""
+    err = _require_landlord()
+    if err:
+        return err
     landlord_id = _landlord_id()
+    if not landlord_id:
+        return "Error: no se pudo identificar el arrendador."
     property_id = str(uuid.uuid4())[:8]
 
     prop = Property(
@@ -156,7 +173,12 @@ def add_tenant_lease(
     start_date: str = "",
 ) -> str:
     """Asocia un inquilino a un inmueble y crea el contrato. property_id puede ser el alias del inmueble (ej: 'Apto 2') o su ID interno. tenant_phone y tenant_email son opcionales."""
+    err = _require_landlord()
+    if err:
+        return err
     landlord_id = _landlord_id()
+    if not landlord_id:
+        return "Error: no se pudo identificar el arrendador."
     start = start_date or datetime.now(timezone.utc).strftime("%Y-%m-%d")
 
     # Resolve alias to UUID if the model passed the display name instead of the ID

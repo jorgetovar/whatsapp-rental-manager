@@ -7,6 +7,7 @@ from strands import tool
 
 from db.client import get_table, paginated_query
 from db.models import Issue
+from db.payment_balance import get_rent_balance
 from agent.tools.onboarding import CURRENT_CONTEXT
 
 
@@ -41,18 +42,6 @@ def _get_property_alias(property_id: str) -> str:
     return resp.get("Item", {}).get("alias", property_id)
 
 
-def _payment_for_period(lease_id: str, period: str) -> dict | None:
-    items = [
-        i for i in paginated_query(
-            get_table("payments"),
-            IndexName="leaseId-period-index",
-            KeyConditionExpression=Key("leaseId").eq(lease_id) & Key("period").eq(period),
-        )
-        if i.get("status") == "paid"
-    ]
-    return items[0] if items else None
-
-
 # ---------------------------------------------------------------------------
 
 @tool
@@ -72,9 +61,9 @@ def my_dues() -> str:
     today = datetime.now(timezone.utc)
     period = today.strftime("%Y-%m")
 
-    paid = _payment_for_period(lease["leaseId"], period)
-    if paid:
-        status = f"✅ Pagado el {paid.get('paidDate', '—')} vía {paid.get('method', '—')}."
+    balance = get_rent_balance(lease, period)
+    if balance.outstanding == 0:
+        status = "✅ Pagado."
     else:
         days_left = due_day - today.day
         if days_left > 0:
@@ -87,6 +76,8 @@ def my_dues() -> str:
     return (
         f"🏠 {alias}\n"
         f"Canon: {_fmt_amount(canon)}\n"
+        f"Recibido: {_fmt_amount(balance.received)}\n"
+        f"Saldo pendiente: {_fmt_amount(balance.outstanding)}\n"
         f"Día de pago: {due_day} de cada mes\n"
         f"Estado {period}: {status}"
     )

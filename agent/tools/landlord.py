@@ -7,6 +7,7 @@ from strands import tool
 
 from db.client import get_table, paginated_query
 from db.models import Issue, Payment
+from db.payment_balance import get_rent_balance
 from agent.tools.onboarding import CURRENT_CONTEXT
 
 
@@ -67,15 +68,6 @@ def _find_lease_by_name_or_phone(landlord_id: str, identifier: str) -> list[dict
     return matches
 
 
-def _payment_exists(lease_id: str, period: str) -> bool:
-    items = paginated_query(
-        get_table("payments"),
-        IndexName="leaseId-period-index",
-        KeyConditionExpression=Key("leaseId").eq(lease_id) & Key("period").eq(period),
-    )
-    return any(i.get("status") == "paid" for i in items)
-
-
 # ---------------------------------------------------------------------------
 
 @tool
@@ -90,6 +82,8 @@ def log_payment(
     err = _require_landlord()
     if err:
         return err
+    if amount <= 0:
+        return "El monto del pago debe ser mayor que cero."
     landlord_id = _landlord_id()
     period = period or _current_period()
     paid_date = paid_date or datetime.now(timezone.utc).strftime("%Y-%m-%d")
@@ -149,11 +143,11 @@ def who_owes(period: str = "") -> str:
 
     pending = []
     for lease in leases:
-        if not _payment_exists(lease["leaseId"], period):
+        balance = get_rent_balance(lease, period)
+        if balance.outstanding > 0:
             name = _get_tenant_name(landlord_id, lease["tenantPhone"])
             alias = _get_property_alias(lease["propertyId"])
-            canon = int(lease.get("canon", 0))
-            pending.append(f"• {name} ({alias}): {_fmt_amount(canon)}")
+            pending.append(f"• {name} ({alias}): {_fmt_amount(balance.outstanding)}")
 
     month_label = period
     if not pending:
@@ -179,22 +173,23 @@ def monthly_summary(period: str = "") -> str:
     paid_lines = []
     pending_lines = []
     collected = 0
+    total = 0
+    pending_amount = 0
 
     for lease in leases:
         alias = _get_property_alias(lease["propertyId"])
-        canon = int(lease.get("canon", 0))
         tenant = _get_tenant_name(landlord_id, lease.get("tenantPhone", ""))
-        if _payment_exists(lease["leaseId"], period):
-            collected += canon
-            paid_lines.append(f"  ✅ {alias} — {tenant} ({_fmt_amount(canon)})")
+        balance = get_rent_balance(lease, period)
+        collected += balance.received
+        total += balance.expected
+        pending_amount += balance.outstanding
+        if balance.outstanding == 0:
+            paid_lines.append(f"  ✅ {alias} — {tenant} ({_fmt_amount(balance.received)})")
         else:
-            pending_lines.append(f"  ⏳ {alias} — {tenant} ({_fmt_amount(canon)})")
-
-    total = collected + sum(
-        int(l.get("canon", 0)) for l in leases
-        if not _payment_exists(l["leaseId"], period)
-    )
-    pending_amount = total - collected
+            pending_lines.append(
+                f"  ⏳ {alias} — {tenant} (recibido: {_fmt_amount(balance.received)}, "
+                f"pendiente: {_fmt_amount(balance.outstanding)})"
+            )
 
     lines = [f"📊 *Resumen {period}*\n"]
     if paid_lines:
@@ -204,6 +199,7 @@ def monthly_summary(period: str = "") -> str:
         lines.append("\n*Pendientes:*")
         lines.extend(pending_lines)
     lines.append(f"\nRecaudado: {_fmt_amount(collected)} de {_fmt_amount(total)}")
+    lines.append(f"Pendiente total: {_fmt_amount(pending_amount)}")
 
     return "\n".join(lines)
 
